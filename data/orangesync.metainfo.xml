@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>orangesync</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>OrangeSync</name>
+  <summary>Synchronize folders with a server on your local network</summary>
+  <summary xml:lang="pl">Synchronizacja katalogów z serwerem w sieci lokalnej</summary>
+  <developer_name>Z3r[0x30]</developer_name>
+  <description>
+    <p>OrangeSync synchronizes whole folders between your computer and a Samba/SMB share or an SSH server,
+    for example an Orange Pi 5B.</p>
+    <p xml:lang="pl">OrangeSync synchronizuje całe katalogi między komputerem a udziałem Samba/SMB lub serwerem
+    SSH, na przykład Orange Pi 5B.</p>
+    <ul>
+      <li>Mirror, update and two-way modes with a preview before anything changes</li>
+      <li xml:lang="pl">Tryby lustro, aktualizacja i dwukierunkowy z podglądem przed zmianami</li>
+      <li>Schedules, folder watching and conditions for Wi-Fi, metered links and battery</li>
+      <li xml:lang="pl">Harmonogram, obserwowanie folderu i warunki dla Wi-Fi, łączy taryfowych i baterii</li>
+      <li>Trash for deleted and overwritten files, and a guard against mass deletion</li>
+      <li xml:lang="pl">Kosz dla usuniętych i nadpisanych plików oraz ochrona przed masowym usunięciem</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">orangesync.desktop</launchable>
+  <icon type="stock">orangesync</icon>
+  <categories>
+    <category>Network</category>
+    <category>FileTransfer</category>
+    <category>Utility</category>
+  </categories>
+  <provides>
+    <binary>orangesync</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.6" date="2026-12-22"/>
+    <release version="1.0.5" date="2026-12-22"/>
+    <release version="1.0.4" date="2026-12-22"/>
+    <release version="1.0.3" date="2026-12-22"/>
+    <release version="1.0.2" date="2026-12-22"/>
+    <release version="1.0.1" date="2026-12-21"/>
+    <release version="1.0.0" date="2026-12-21"/>
+  </releases>
+</component>

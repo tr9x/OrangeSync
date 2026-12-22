@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=inode/directory;
+Actions=orangesyncNow;
+
+[Desktop Action orangesyncNow]
+Name=Synchronize with OrangeSync
+Name[pl]=Synchronizuj z OrangeSync
+Icon=orangesync
+Exec=orangesync --sync-path %f

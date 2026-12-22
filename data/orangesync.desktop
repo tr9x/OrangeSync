@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=OrangeSync
+GenericName=LAN Folder Synchronization
+GenericName[pl]=Synchronizacja katalogów w sieci LAN
+Comment=Synchronize folders with a Samba/SMB server on your local network
+Comment[pl]=Synchronizuj katalogi z serwerem Samba/SMB w sieci lokalnej
+Exec=orangesync
+Icon=orangesync
+Terminal=false
+Categories=Qt;KDE;Network;FileTransfer;Utility;
+Keywords=sync;samba;smb;backup;lan;orange pi;synchronizacja;
+StartupNotify=true
+StartupWMClass=orangesync
