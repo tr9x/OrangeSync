@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Krzysztof Kowolik (Z3r[0x30])
 // Tests for the rsync/SSH backend: parsers (pure), then the full engine against
 //   1) local rsync (profile without SSH host) and
 //   2) a real SSH server when ORANGESYNC_TEST_SSH_PORT / _KEY (and optionally _HOST, _USER) are set.

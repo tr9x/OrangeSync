@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Krzysztof Kowolik (Z3r[0x30])
 #include "netutil.hpp"
 
 #include <QAbstractSocket>

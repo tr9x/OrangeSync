@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Krzysztof Kowolik (Z3r[0x30])
 #include "i18n.hpp"
 
 #include <QPair>
@@ -18,7 +20,7 @@ I18n::I18n(QObject* parent)
         {QStringLiteral("About / Support"), QStringLiteral("O autorze / Wsparcie")},
         {QStringLiteral("OrangeSync synchronizes whole folders between your Arch Linux computer and a Samba/SMB file server on the local network, such as an Orange Pi 5B running Armbian. It offers mirror, safe update and two-way modes, schedules, live folder watching, dry-run previews and a detailed event log."), QStringLiteral("OrangeSync synchronizuje całe katalogi między Twoim komputerem z Arch Linux a serwerem plików Samba/SMB w sieci lokalnej, takim jak Orange Pi 5B z Armbianem. Oferuje tryb lustrzany, bezpieczną aktualizację i synchronizację dwukierunkową, harmonogramy, obserwację folderów na żywo, podgląd zmian oraz szczegółowy dziennik zdarzeń.")},
         {QStringLiteral("Author: Krzysztof Kowolik"), QStringLiteral("Autor: Krzysztof Kowolik")},
-        {QStringLiteral("License: MIT - free software, provided without warranty."), QStringLiteral("Licencja: MIT - wolne oprogramowanie, udostępniane bez gwarancji.")},
+        {QStringLiteral("License: GNU GPL version 3 or later - free software, provided without any warranty. You may share and change it under the terms of the license."), QStringLiteral("Licencja: GNU GPL w wersji 3 lub nowszej – wolne oprogramowanie, udostępniane bez żadnej gwarancji. Możesz je rozpowszechniać i zmieniać na warunkach tej licencji.")},
         {QStringLiteral("Support the project"), QStringLiteral("Wsparcie projektu")},
         {QStringLiteral("If you find this software useful, you are warmly invited to support its further development with a voluntary bank transfer. Thank you!"), QStringLiteral("Jeśli to oprogramowanie okazało się dla Ciebie przydatne, serdecznie zapraszam do wsparcia jego dalszego rozwoju dobrowolnym przelewem bankowym. Dziękuję!")},
         {QStringLiteral("checking the network and power state"), QStringLiteral("sprawdzanie stanu sieci i zasilania")},

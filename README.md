@@ -8,12 +8,12 @@
 
 Twój komputer ↔ Orange Pi 5B albo dowolny serwer Samba/SMB lub SSH
 
-![Wersja](https://img.shields.io/badge/wersja-2.0.0-orange)
+![Wersja](https://img.shields.io/badge/wersja-2.0.1-orange)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?logo=qt&logoColor=white)
 ![Arch Linux](https://img.shields.io/badge/Arch_Linux-1793D1?logo=archlinux&logoColor=white)
 ![KDE Plasma](https://img.shields.io/badge/KDE_Plasma-6-1D99F3?logo=kde&logoColor=white)
-![Licencja MIT](https://img.shields.io/badge/licencja-MIT-blue)
+![Licencja GPL v3](https://img.shields.io/badge/licencja-GPLv3-blue)
 
 [Funkcje](#funkcje) • [Instalacja](#instalacja) • [Konfiguracja serwera](#konfiguracja-serwera) • [Użytkowanie](#użytkowanie) • [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
@@ -249,4 +249,8 @@ Jeśli OrangeSync Ci się przydaje, możesz wesprzeć dalszy rozwój dobrowolnym
 
 <img src="docs/autor.svg" alt="Z3r[0x30]" height="24">
 
-Projekt udostępniony na licencji [MIT](LICENSE).
+Copyright © 2026 Krzysztof Kowolik
+
+OrangeSync jest wolnym oprogramowaniem: możesz go rozpowszechniać i modyfikować na warunkach [GNU General Public License](LICENSE) w wersji 3 lub (według Twojego wyboru) dowolnej nowszej, wydanej przez Free Software Foundation.
+
+Program jest udostępniany w nadziei, że będzie przydatny, ale **bez żadnej gwarancji**, nawet domyślnej gwarancji przydatności handlowej albo do określonego celu. Szczegóły zawiera licencja.

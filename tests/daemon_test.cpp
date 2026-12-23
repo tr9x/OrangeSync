@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Krzysztof Kowolik (Z3r[0x30])
 // End-to-end test of the background service: the real orangesyncd on a private D-Bus session bus, driven
 // through RemoteController exactly like the window does it.
 // Usage (ctest does this): dbus-run-session -- daemon_test /path/to/orangesyncd

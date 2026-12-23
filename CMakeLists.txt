@@ -1,5 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Krzysztof Kowolik (Z3r[0x30])
 cmake_minimum_required(VERSION 3.25)
-project(orangesync VERSION 2.0.0 LANGUAGES CXX)
+project(orangesync VERSION 2.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

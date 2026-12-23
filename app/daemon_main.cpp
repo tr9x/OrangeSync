@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Krzysztof Kowolik (Z3r[0x30])
 // orangesyncd - the background service: owns the profiles, the scheduler, the watchers and the engine.
 #include "dbusservice.hpp"
 #include "i18n.hpp"

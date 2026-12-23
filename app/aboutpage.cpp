@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Krzysztof Kowolik (Z3r[0x30])
 #include "pages.hpp"
 
 #include "i18n.hpp"
@@ -36,6 +38,8 @@ AboutPage::AboutPage(QWidget* parent)
     m_author->setTextFormat(Qt::RichText);
     m_license = new QLabel;
     m_license->setWordWrap(true);
+    m_license->setTextFormat(Qt::RichText);
+    m_license->setOpenExternalLinks(true);
 
     m_supportBox = new QGroupBox;
     m_supportNote = new QLabel;
@@ -102,7 +106,11 @@ void AboutPage::retranslateUi()
                       "on the local network, such as an Orange Pi 5B running Armbian. It offers mirror, safe update and "
                       "two-way modes, schedules, live folder watching, dry-run previews and a detailed event log."));
     m_author->setText(T("Author: Krzysztof Kowolik") + QStringLiteral(" &nbsp;(") + kHandle + QStringLiteral(")"));
-    m_license->setText(T("License: MIT - free software, provided without warranty."));
+    m_license->setText(
+        QStringLiteral("Copyright \u00A9 2026 Krzysztof Kowolik<br>")
+        + T("License: GNU GPL version 3 or later - free software, provided without any warranty. You may share and "
+            "change it under the terms of the license.")
+        + QStringLiteral(" <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0</a>"));
     m_supportBox->setTitle(T("Support the project"));
     m_supportNote->setText(T("If you find this software useful, you are warmly invited to support its further development "
                              "with a voluntary bank transfer. Thank you!"));

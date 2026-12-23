@@ -1,5 +1,8 @@
 # Historia zmian
 
+## 2.0.1
+- Zmiana licencji z MIT na GNU GPL w wersji 3 lub nowszej.
+
 ## 2.0.0
 - Usługa w tle `orangesyncd` (D-Bus `org.orangesync.Daemon`, jednostka użytkownika systemd): przejęła profile, harmonogramy, obserwowanie folderów, transfery i powiadomienia. Okno i zasobnik są jej klientami.
 - Dwie opcje w menu zasobnika: zakończenie samego okna albo zakończenie z zatrzymaniem synchronizacji.
