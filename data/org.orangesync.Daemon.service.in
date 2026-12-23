@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.orangesync.Daemon
+Exec=@ORANGESYNC_DAEMON_PATH@
+SystemdService=orangesyncd.service

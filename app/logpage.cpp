@@ -1,7 +1,7 @@
 #include "pages.hpp"
 
 #include "i18n.hpp"
-#include "syncmanager.hpp"
+#include "controller.hpp"
 #include "widgets.hpp"
 
 #include <QCheckBox>
@@ -49,7 +49,7 @@ QString levelColor(LogLevel l)
 
 } // namespace
 
-LogPage::LogPage(SyncManager* mgr, QWidget* parent)
+LogPage::LogPage(SyncController* mgr, QWidget* parent)
     : QWidget(parent)
 {
     m_title = new QLabel;
@@ -99,7 +99,7 @@ LogPage::LogPage(SyncManager* mgr, QWidget* parent)
         m_entries.clear();
         render();
     });
-    connect(mgr, &SyncManager::logMessage, this, &LogPage::append);
+    connect(mgr, &SyncController::logMessage, this, &LogPage::append);
     connect(&I18n::instance(), &I18n::languageChanged, this, &LogPage::retranslateUi);
 
     retranslateUi();

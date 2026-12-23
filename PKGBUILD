@@ -4,7 +4,7 @@
 # Run `makepkg -si` from the folder that contains this file.
 
 pkgname=orangesync
-pkgver=1.0.6
+pkgver=2.0.0
 pkgrel=1
 pkgdesc='LAN folder synchronization with Samba/SMB servers (e.g. Orange Pi 5B) - Qt 6 / KDE Plasma'
 arch=('x86_64' 'aarch64')

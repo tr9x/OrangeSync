@@ -3,7 +3,7 @@
 #include "credentials.hpp"
 #include "i18n.hpp"
 #include "profiledialog.hpp"
-#include "syncmanager.hpp"
+#include "controller.hpp"
 
 #include <QAbstractItemView>
 #include <QFont>
@@ -16,7 +16,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
-ProfilesPage::ProfilesPage(SyncManager* mgr, QWidget* parent)
+ProfilesPage::ProfilesPage(SyncController* mgr, QWidget* parent)
     : QWidget(parent)
     , m_mgr(mgr)
 {
@@ -79,7 +79,7 @@ ProfilesPage::ProfilesPage(SyncManager* mgr, QWidget* parent)
         m_mgr->setProfileEnabled(QUuid::fromString(item->data(Qt::UserRole).toString()),
                                  item->checkState() == Qt::Checked);
     });
-    connect(m_mgr, &SyncManager::profilesChanged, this, &ProfilesPage::rebuild);
+    connect(m_mgr, &SyncController::profilesChanged, this, &ProfilesPage::rebuild);
     connect(&I18n::instance(), &I18n::languageChanged, this, &ProfilesPage::retranslateUi);
 
     retranslateUi();

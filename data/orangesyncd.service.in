@@ -1,0 +1,14 @@
+[Unit]
+Description=OrangeSync background synchronization service
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.orangesync.Daemon
+ExecStart=@ORANGESYNC_DAEMON_PATH@
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

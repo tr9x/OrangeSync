@@ -2,7 +2,7 @@
 
 #include "i18n.hpp"
 #include "mountinfo.hpp"
-#include "syncmanager.hpp"
+#include "controller.hpp"
 #include "widgets.hpp"
 
 #include <QFont>
@@ -14,7 +14,7 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
-DashboardPage::DashboardPage(SyncManager* mgr, QWidget* parent)
+DashboardPage::DashboardPage(SyncController* mgr, QWidget* parent)
     : QWidget(parent)
     , m_mgr(mgr)
 {
@@ -102,17 +102,17 @@ DashboardPage::DashboardPage(SyncManager* mgr, QWidget* parent)
     root->addWidget(m_scroll, 1);
     root->addWidget(m_empty, 1);
 
-    connect(m_syncAll, &QPushButton::clicked, m_mgr, &SyncManager::syncAll);
+    connect(m_syncAll, &QPushButton::clicked, m_mgr, &SyncController::syncAll);
     connect(m_pause, &QPushButton::clicked, this, [this] { m_mgr->setTransferPaused(!m_mgr->transferPaused()); });
-    connect(m_cancel, &QPushButton::clicked, m_mgr, &SyncManager::cancelCurrent);
+    connect(m_cancel, &QPushButton::clicked, m_mgr, &SyncController::cancelCurrent);
     connect(m_emptyButton, &QPushButton::clicked, this, &DashboardPage::newProfileRequested);
 
-    connect(m_mgr, &SyncManager::profilesChanged, this, &DashboardPage::rebuildCards);
-    connect(m_mgr, &SyncManager::statusChanged, this, &DashboardPage::refreshCard);
-    connect(m_mgr, &SyncManager::stateChanged, this, &DashboardPage::updateState);
-    connect(m_mgr, &SyncManager::automationChanged, this, [this] { updateState(); });
-    connect(m_mgr, &SyncManager::jobFinished, this, [this] { refreshAllCards(); });
-    connect(m_mgr, &SyncManager::progress, this, &DashboardPage::onProgress);
+    connect(m_mgr, &SyncController::profilesChanged, this, &DashboardPage::rebuildCards);
+    connect(m_mgr, &SyncController::statusChanged, this, &DashboardPage::refreshCard);
+    connect(m_mgr, &SyncController::stateChanged, this, &DashboardPage::updateState);
+    connect(m_mgr, &SyncController::automationChanged, this, [this] { updateState(); });
+    connect(m_mgr, &SyncController::jobFinished, this, [this] { refreshAllCards(); });
+    connect(m_mgr, &SyncController::progress, this, &DashboardPage::onProgress);
     connect(&I18n::instance(), &I18n::languageChanged, this, &DashboardPage::retranslateUi);
 
     retranslateUi();
@@ -155,10 +155,10 @@ void DashboardPage::rebuildCards()
         ProfileCard* card = m_cards.value(p.id, nullptr);
         if (!card) {
             card = new ProfileCard(p.id);
-            connect(card, &ProfileCard::syncRequested, m_mgr, &SyncManager::syncNow);
+            connect(card, &ProfileCard::syncRequested, m_mgr, &SyncController::syncNow);
             connect(card, &ProfileCard::previewRequested, this, &DashboardPage::previewRequested);
             connect(card, &ProfileCard::editRequested, this, &DashboardPage::editProfileRequested);
-            connect(card, &ProfileCard::enabledToggled, m_mgr, &SyncManager::setProfileEnabled);
+            connect(card, &ProfileCard::enabledToggled, m_mgr, &SyncController::setProfileEnabled);
             m_cards.insert(p.id, card);
         }
         m_cardsLayout->insertWidget(pos++, card);
@@ -198,7 +198,7 @@ void DashboardPage::refreshAllCards()
 void DashboardPage::updateState()
 {
     const auto st = m_mgr->state();
-    const bool busy = st != SyncManager::State::Idle;
+    const bool busy = st != SyncController::State::Idle;
     m_transferBox->setVisible(busy);
     m_pause->setText(m_mgr->transferPaused() ? T("Resume") : T("Pause"));
     m_pause->setIcon(QIcon::fromTheme(m_mgr->transferPaused() ? QStringLiteral("media-playback-start")
@@ -211,7 +211,7 @@ void DashboardPage::updateState()
         name = p->name;
 
     switch (st) {
-    case SyncManager::State::Scanning:
+    case SyncController::State::Scanning:
         m_spinner->setMode(SpinnerWidget::Mode::Active);
         m_title->setText(T("Scanning for changes"));
         m_subtitle->setText(name);
@@ -222,17 +222,17 @@ void DashboardPage::updateState()
         m_count->clear();
         m_bytes->clear();
         break;
-    case SyncManager::State::Syncing:
+    case SyncController::State::Syncing:
         m_spinner->setMode(SpinnerWidget::Mode::Active);
         m_title->setText(T("Synchronizing"));
         m_subtitle->setText(name);
         break;
-    case SyncManager::State::Paused:
+    case SyncController::State::Paused:
         m_spinner->setMode(SpinnerWidget::Mode::Paused);
         m_title->setText(T("Transfer paused"));
         m_subtitle->setText(name);
         break;
-    case SyncManager::State::Idle: {
+    case SyncController::State::Idle: {
         m_bar->resetBar();
         bool anyError = false;
         bool anyOffline = false;
@@ -262,7 +262,7 @@ void DashboardPage::updateState()
 void DashboardPage::onProgress(const QUuid&, qint64 done, qint64 total, double bps, qint64 eta, const QString& file,
                                int index, int count)
 {
-    if (m_mgr->state() == SyncManager::State::Scanning)
+    if (m_mgr->state() == SyncController::State::Scanning)
         return;
     if (m_bar->maximum() == 0)
         m_bar->resetBar();

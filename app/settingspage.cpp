@@ -1,7 +1,7 @@
 #include "pages.hpp"
 
 #include "i18n.hpp"
-#include "syncmanager.hpp"
+#include "controller.hpp"
 
 #include <QCheckBox>
 #include <QCoreApplication>
@@ -12,6 +12,7 @@
 #include <QGroupBox>
 #include <QIcon>
 #include <QLabel>
+#include <QProcess>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
@@ -49,7 +50,7 @@ bool writeAutostart(bool enable)
 
 } // namespace
 
-SettingsPage::SettingsPage(SyncManager* mgr, QWidget* parent)
+SettingsPage::SettingsPage(SyncController* mgr, QWidget* parent)
     : QWidget(parent)
     , m_mgr(mgr)
 {
@@ -74,6 +75,10 @@ SettingsPage::SettingsPage(SyncManager* mgr, QWidget* parent)
     gl->addWidget(m_startMinimized);
     gl->addWidget(m_autostart);
     gl->addWidget(m_notifications);
+
+    m_service = new QCheckBox;
+    m_service->setEnabled(false); // until systemd has told us the current state
+    gl->addWidget(m_service);
 
     m_autoBox = new QGroupBox;
     m_pauseAuto = new QCheckBox;
@@ -108,8 +113,12 @@ SettingsPage::SettingsPage(SyncManager* mgr, QWidget* parent)
             m_autostart->setChecked(!on);
         }
     });
-    connect(m_pauseAuto, &QCheckBox::toggled, m_mgr, &SyncManager::setAutomationPaused);
-    connect(m_mgr, &SyncManager::automationChanged, this, [this](bool paused) {
+    connect(m_service, &QCheckBox::clicked, this, [this](bool on) {
+        m_service->setEnabled(false);
+        querySystemctl({on ? QStringLiteral("enable") : QStringLiteral("disable"), QStringLiteral("orangesyncd.service")});
+    });
+    connect(m_pauseAuto, &QCheckBox::toggled, m_mgr, &SyncController::setAutomationPaused);
+    connect(m_mgr, &SyncController::automationChanged, this, [this](bool paused) {
         QSignalBlocker b(m_pauseAuto);
         m_pauseAuto->setChecked(paused);
     });
@@ -119,6 +128,44 @@ SettingsPage::SettingsPage(SyncManager* mgr, QWidget* parent)
     connect(&I18n::instance(), &I18n::languageChanged, this, &SettingsPage::retranslateUi);
 
     retranslateUi();
+    refreshServiceState();
+}
+
+// Enables or disables the user unit, then reads the state back.
+void SettingsPage::querySystemctl(const QStringList& args)
+{
+    auto* p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p] {
+        p->deleteLater();
+        refreshServiceState();
+    });
+    connect(p, &QProcess::errorOccurred, p, [p](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            p->deleteLater();
+    });
+    p->start(QStringLiteral("systemctl"), QStringList{QStringLiteral("--user")} + args);
+}
+
+void SettingsPage::refreshServiceState()
+{
+    auto* p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p] {
+        p->deleteLater();
+        const QByteArray state = p->readAllStandardOutput().trimmed();
+        m_serviceAvailable = state == "enabled" || state == "disabled";
+        m_service->setChecked(state == "enabled");
+        m_service->setEnabled(m_serviceAvailable);
+        retranslateUi();
+    });
+    connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart)
+            return;
+        p->deleteLater();
+        m_serviceAvailable = false;
+        retranslateUi();
+    });
+    p->start(QStringLiteral("systemctl"),
+             {QStringLiteral("--user"), QStringLiteral("is-enabled"), QStringLiteral("orangesyncd.service")});
 }
 
 void SettingsPage::retranslateUi()
@@ -126,7 +173,10 @@ void SettingsPage::retranslateUi()
     m_title->setText(T("Settings"));
     m_generalBox->setTitle(T("Application"));
     m_closeToTray->setText(T("Keep running in the system tray when the window is closed"));
-    m_closeToTray->setToolTip(T("Needed for scheduled and live synchronization to keep working"));
+    m_closeToTray->setToolTip(T("Synchronization continues in the background service either way"));
+    m_service->setText(T("Start the synchronization service at login (works without the window)"));
+    m_service->setToolTip(m_serviceAvailable ? T("Enables the systemd user unit orangesyncd.service")
+                                             : T("Available after installing the package (systemd user unit)"));
     m_startMinimized->setText(T("Start minimized to the tray"));
     m_autostart->setText(T("Start automatically when the Plasma session starts"));
     m_autostart->setToolTip(T("Creates ~/.config/autostart/orangesync.desktop"));

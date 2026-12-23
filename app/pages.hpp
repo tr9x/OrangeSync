@@ -27,14 +27,14 @@ class QTextEdit;
 class QVBoxLayout;
 class SmoothProgressBar;
 class SpinnerWidget;
-class SyncManager;
+class SyncController;
 
 // ---------------------------------------------------------------- Dashboard
 class DashboardPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit DashboardPage(SyncManager* mgr, QWidget* parent = nullptr);
+    explicit DashboardPage(SyncController* mgr, QWidget* parent = nullptr);
 
 signals:
     void newProfileRequested();
@@ -50,7 +50,7 @@ private:
     void onProgress(const QUuid& id, qint64 done, qint64 total, double bps, qint64 eta, const QString& file,
                     int index, int count);
 
-    SyncManager* m_mgr;
+    SyncController* m_mgr;
     SpinnerWidget* m_spinner = nullptr;
     QLabel* m_title = nullptr;
     QLabel* m_subtitle = nullptr;
@@ -78,7 +78,7 @@ class ProfilesPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit ProfilesPage(SyncManager* mgr, QWidget* parent = nullptr);
+    explicit ProfilesPage(SyncController* mgr, QWidget* parent = nullptr);
     void newProfile();
     void editProfile(const QUuid& id);
 
@@ -92,7 +92,7 @@ private:
     void deleteSelected();
     void updateButtons();
 
-    SyncManager* m_mgr;
+    SyncController* m_mgr;
     QLabel* m_title = nullptr;
     QTableWidget* m_table = nullptr;
     QPushButton* m_new = nullptr;
@@ -108,7 +108,7 @@ class PreviewPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit PreviewPage(SyncManager* mgr, QWidget* parent = nullptr);
+    explicit PreviewPage(SyncController* mgr, QWidget* parent = nullptr);
     void startPreview(const QUuid& id);
 
 private:
@@ -116,10 +116,11 @@ private:
     void populateProfiles();
     void fill();
     void setBusy(bool busy);
+    void updateRunButton();
     void runNow();
     QUuid selectedId() const;
 
-    SyncManager* m_mgr;
+    SyncController* m_mgr;
     QLabel* m_title = nullptr;
     QLabel* m_profileLabel = nullptr;
     QLabel* m_filterLabel = nullptr;
@@ -149,7 +150,7 @@ class LogPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit LogPage(SyncManager* mgr, QWidget* parent = nullptr);
+    explicit LogPage(SyncController* mgr, QWidget* parent = nullptr);
 
 private:
     void retranslateUi();
@@ -199,7 +200,7 @@ class HistoryPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit HistoryPage(SyncManager* mgr, QWidget* parent = nullptr);
+    explicit HistoryPage(SyncController* mgr, QWidget* parent = nullptr);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -209,7 +210,7 @@ private:
     void rebuildProfiles();
     void refresh();
 
-    SyncManager* m_mgr;
+    SyncController* m_mgr;
     QLabel* m_title = nullptr;
     QLabel* m_profileLabel = nullptr;
     QLabel* m_rangeLabel = nullptr;
@@ -226,12 +227,16 @@ class SettingsPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit SettingsPage(SyncManager* mgr, QWidget* parent = nullptr);
+    explicit SettingsPage(SyncController* mgr, QWidget* parent = nullptr);
 
 private:
     void retranslateUi();
+    void querySystemctl(const QStringList& args);
+    void refreshServiceState();
 
-    SyncManager* m_mgr;
+    SyncController* m_mgr;
+    QCheckBox* m_service = nullptr;
+    bool m_serviceAvailable = true;
     QLabel* m_title = nullptr;
     QGroupBox* m_generalBox = nullptr;
     QGroupBox* m_autoBox = nullptr;

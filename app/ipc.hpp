@@ -9,7 +9,7 @@ namespace Ipc {
 
 struct Command
 {
-    enum class Kind { Show, SyncPath, SyncProfile };
+    enum class Kind { Show, SyncPath, SyncProfile, ShowLog };
     Kind kind = Kind::Show;
     QString argument;
 };

@@ -25,13 +25,13 @@ class QMenu;
 class QSystemTrayIcon;
 class QToolBar;
 class SettingsPage;
-class SyncManager;
+class SyncController;
 
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 public:
-    explicit MainWindow(SyncManager* mgr, QWidget* parent = nullptr);
+    explicit MainWindow(SyncController* mgr, QWidget* parent = nullptr);
     void showMinimizedToTray();
     void showAndRaise();
     // Opens the first-run assistant; returns true when a profile was created.
@@ -50,12 +50,14 @@ private:
     void navigate(int index);
     void updateStatusBar();
     void updateTray();
+    void applyConnection();
     void quitApplication();
+    void quitAndStop();
     void notify(const QString& title, const QString& text, bool isError);
     void onConflict(const QUuid& id, const PlanItem& item);
     void onLanguageIndexChanged(int index);
 
-    SyncManager* m_mgr;
+    SyncController* m_mgr;
 
     QToolBar* m_toolbar = nullptr;
     QAction* m_actSyncAll = nullptr;
@@ -84,6 +86,7 @@ private:
     QAction* m_traySync = nullptr;
     QAction* m_trayPause = nullptr;
     QAction* m_trayQuit = nullptr;
+    QAction* m_trayStop = nullptr;
 
     bool m_quitting = false;
     bool m_trayHintShown = false;

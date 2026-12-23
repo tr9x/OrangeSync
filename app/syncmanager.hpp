@@ -1,8 +1,6 @@
 #pragma once
 
-#include "profile.hpp"
-#include "syncengine.hpp"
-#include "util.hpp"
+#include "controller.hpp"
 
 #include <QDateTime>
 #include <QHash>
@@ -17,61 +15,39 @@ class QThread;
 
 // Owns all profiles and orchestrates everything around them: job queue, scheduler, live watchers,
 // host reachability, offline retry/backoff and the worker thread that does the heavy lifting.
-class SyncManager : public QObject
+class SyncManager : public SyncController
 {
     Q_OBJECT
 public:
-    enum class State { Idle, Scanning, Syncing, Paused };
-
     explicit SyncManager(QObject* parent = nullptr);
     ~SyncManager() override;
 
     void load();
-    QString configDir() const;
 
-    const QList<SyncProfile>& profiles() const { return m_profiles; }
-    const SyncProfile* find(const QUuid& id) const;
-    void addProfile(const SyncProfile& p);
-    void updateProfile(const SyncProfile& p);
-    void removeProfile(const QUuid& id);
-    QUuid duplicateProfile(const QUuid& id);
-    void setProfileEnabled(const QUuid& id, bool enabled);
+    const QList<SyncProfile>& profiles() const override { return m_profiles; }
+    void addProfile(const SyncProfile& p) override;
+    void updateProfile(const SyncProfile& p) override;
+    void removeProfile(const QUuid& id) override;
+    QUuid duplicateProfile(const QUuid& id) override;
+    void setProfileEnabled(const QUuid& id, bool enabled) override;
 
-    void syncNow(const QUuid& id);
-    // Profile whose local folder is `path` or contains it (the deepest one wins); null when none does.
-    QUuid profileForPath(const QString& path) const;
-    // By id or by case-insensitive name.
-    QUuid profileByName(const QString& nameOrId) const;
-    // Like syncNow, but lifts the mass-deletion guard (used after the user confirmed a previewed plan).
-    void syncNowForced(const QUuid& id);
-    void syncAll();
-    void preview(const QUuid& id);
-    void cancelCurrent();
-    void setTransferPaused(bool paused);
-    bool transferPaused() const { return m_transferPaused; }
-    void setAutomationPaused(bool paused);
-    bool automationPaused() const { return m_automationPaused; }
-    void answerConflict(SyncWorker::ConflictAnswer answer, bool applyToAll);
+    void syncNow(const QUuid& id) override;
+    void syncNowForced(const QUuid& id) override;
+    void syncAll() override;
+    void preview(const QUuid& id) override;
+    void cancelCurrent() override;
+    void setTransferPaused(bool paused) override;
+    bool transferPaused() const override { return m_transferPaused; }
+    void setAutomationPaused(bool paused) override;
+    bool automationPaused() const override { return m_automationPaused; }
+    void answerConflict(SyncWorker::ConflictAnswer answer, bool applyToAll) override;
 
-    State state() const;
-    bool isBusy() const { return m_running; }
-    QUuid currentProfile() const { return m_current.id; }
-    bool currentIsPreview() const { return m_running && m_current.dry; }
-    ProfileStatus statusOf(const QUuid& id) const;
-    QString lastErrorOf(const QUuid& id) const { return m_lastError.value(id); }
-
-signals:
-    void profilesChanged();
-    void statusChanged(const QUuid& id);
-    void stateChanged();
-    void automationChanged(bool paused);
-    void jobFinished(const SyncResult& result);
-    void progress(const QUuid& id, qint64 done, qint64 total, double bytesPerSec, qint64 etaSec,
-                  const QString& file, int fileIndex, int fileCount);
-    void planReady(const QUuid& id, const QList<PlanItem>& items, const PlanStats& stats);
-    void conflictAsked(const QUuid& id, const PlanItem& item);
-    void logMessage(const QDateTime& time, LogLevel level, const QString& profileName, const QString& text);
-    void notifyRequested(const QString& title, const QString& text, bool isError);
+    State state() const override;
+    bool isBusy() const override { return m_running; }
+    QUuid currentProfile() const override { return m_current.id; }
+    bool currentIsPreview() const override { return m_running && m_current.dry; }
+    ProfileStatus statusOf(const QUuid& id) const override;
+    QString lastErrorOf(const QUuid& id) const override { return m_lastError.value(id); }
 
 private:
     class ConditionMonitor* m_cond = nullptr;

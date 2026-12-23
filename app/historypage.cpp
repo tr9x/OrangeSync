@@ -1,7 +1,7 @@
 #include "pages.hpp"
 
 #include "i18n.hpp"
-#include "syncmanager.hpp"
+#include "controller.hpp"
 
 #include <QComboBox>
 #include <QFont>
@@ -147,7 +147,7 @@ void HistoryChart::leaveEvent(QEvent*)
 
 // ------------------------------------------------------------------ page
 
-HistoryPage::HistoryPage(SyncManager* mgr, QWidget* parent)
+HistoryPage::HistoryPage(SyncController* mgr, QWidget* parent)
     : QWidget(parent)
     , m_mgr(mgr)
 {
@@ -190,8 +190,8 @@ HistoryPage::HistoryPage(SyncManager* mgr, QWidget* parent)
 
     connect(m_profile, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
     connect(m_range, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
-    connect(m_mgr, &SyncManager::jobFinished, this, [this] { refresh(); });
-    connect(m_mgr, &SyncManager::profilesChanged, this, [this] { rebuildProfiles(); });
+    connect(m_mgr, &SyncController::jobFinished, this, [this] { refresh(); });
+    connect(m_mgr, &SyncController::profilesChanged, this, [this] { rebuildProfiles(); });
     connect(m_clear, &QPushButton::clicked, this, [this] {
         const QUuid id = m_profile->currentData().toUuid();
         const QString what = id.isNull() ? T("all profiles") : m_profile->currentText();

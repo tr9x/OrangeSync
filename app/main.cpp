@@ -2,11 +2,14 @@
 #include "ipc.hpp"
 #include "mainwindow.hpp"
 #include "profile.hpp"
+#include "remotecontroller.hpp"
 #include "syncengine.hpp"
-#include "syncmanager.hpp"
+#include "wire.hpp"
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDir>
 #include <QIcon>
 #include <QLocalServer>
@@ -14,6 +17,30 @@
 #include <QMetaType>
 #include <QSettings>
 #include <QTimer>
+
+#include <memory>
+#include <utility>
+
+namespace {
+
+// Hands synchronization requests straight to the service (D-Bus activation starts it), so the Dolphin menu
+// works without opening a window. False when the service cannot be reached this way.
+bool forwardToService(const QList<Ipc::Command>& commands)
+{
+    for (const Ipc::Command& c : commands) {
+        const QString method = c.kind == Ipc::Command::Kind::SyncPath ? QStringLiteral("SyncPath")
+                                                                      : QStringLiteral("SyncByName");
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QString::fromLatin1(Wire::kService), QString::fromLatin1(Wire::kPath),
+            QString::fromLatin1(Wire::kInterface), method);
+        msg << c.argument;
+        if (QDBusConnection::sessionBus().call(msg, QDBus::Block, 10000).type() == QDBusMessage::ErrorMessage)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
 
 int main(int argc, char* argv[])
 {
@@ -42,6 +69,8 @@ int main(int argc, char* argv[])
     QCommandLineOption syncProfile(QStringLiteral("sync-profile"), QStringLiteral("Synchronize the profile <name>"),
                                    QStringLiteral("name"));
     parser.addOption(syncProfile);
+    QCommandLineOption showLog(QStringLiteral("show-log"), QStringLiteral("Open the window on the log page"));
+    parser.addOption(showLog);
     parser.process(app);
 
     QList<Ipc::Command> commands;
@@ -50,6 +79,9 @@ int main(int argc, char* argv[])
                          QDir::cleanPath(QDir::current().absoluteFilePath(parser.value(syncPath)))});
     if (parser.isSet(syncProfile))
         commands.append({Ipc::Command::Kind::SyncProfile, parser.value(syncProfile)});
+    const bool onlySync = !commands.isEmpty() && !parser.isSet(showLog);
+    if (parser.isSet(showLog))
+        commands.append({Ipc::Command::Kind::ShowLog, qEnvironmentVariable("XDG_ACTIVATION_TOKEN")});
 
     // Single instance: a second launch hands its commands to the running one (or just raises its window).
     const QString serverName = QStringLiteral("orangesync-single-instance");
@@ -69,6 +101,8 @@ int main(int argc, char* argv[])
             return 0;
         }
     }
+    if (onlySync && forwardToService(commands))
+        return 0;
     QLocalServer::removeServer(serverName);
     QLocalServer server;
     server.listen(serverName);
@@ -86,17 +120,27 @@ int main(int argc, char* argv[])
                                      ? I18n::Lang::EN
                                      : I18n::Lang::PL);
 
-    SyncManager manager;
-    MainWindow window(&manager);
-    QObject::connect(&server, &QLocalServer::newConnection, &window, [&server, &window] {
+    RemoteController controller;
+    MainWindow window(&controller);
+
+    // Synchronization requests need the profile list, so they wait until the service has answered.
+    const auto waiting = std::make_shared<QList<Ipc::Command>>();
+    const auto dispatch = [&controller, &window, waiting](const Ipc::Command& c) {
+        using Kind = Ipc::Command::Kind;
+        if (!controller.isConnected() && (c.kind == Kind::SyncPath || c.kind == Kind::SyncProfile))
+            waiting->append(c);
+        else
+            window.handleCommand(c);
+    };
+    QObject::connect(&server, &QLocalServer::newConnection, &window, [&server, &window, dispatch] {
         while (QLocalSocket* s = server.nextPendingConnection()) {
-            const auto read = [s, &window] {
+            const auto read = [s, dispatch] {
                 if (!s->canReadLine())
                     return;
                 const QList<Ipc::Command> received = Ipc::decode(s->readAll());
                 s->disconnectFromServer();
                 for (const Ipc::Command& c : received)
-                    window.handleCommand(c);
+                    dispatch(c);
             };
             QObject::connect(s, &QLocalSocket::readyRead, &window, read);
             QObject::connect(s, &QLocalSocket::disconnected, s, &QObject::deleteLater);
@@ -104,24 +148,33 @@ int main(int argc, char* argv[])
         }
     });
 
-    manager.load();
+    QObject::connect(&controller, &SyncController::connectionChanged, &window,
+                     [&controller, &window, waiting, first = true](bool connected) mutable {
+        if (!connected)
+            return;
+        // First run: offer the setup assistant once, when there is nothing configured yet.
+        QSettings s;
+        if (first && controller.profiles().isEmpty() && !s.value(QStringLiteral("wizardShown"), false).toBool()) {
+            s.setValue(QStringLiteral("wizardShown"), true);
+            QTimer::singleShot(0, &window, [&window] { window.runSetupWizard(); });
+        }
+        first = false;
+        const QList<Ipc::Command> due = std::exchange(*waiting, {});
+        for (const Ipc::Command& c : due)
+            window.handleCommand(c);
+    });
 
-    if (parser.isSet(minimized) || settings.value(QStringLiteral("startMinimized"), false).toBool())
+    const bool hidden = parser.isSet(minimized) || settings.value(QStringLiteral("startMinimized"), false).toBool();
+    if (hidden)
         window.showMinimizedToTray();
     else
         window.show();
 
-    // First run: offer the setup assistant once, when there is nothing configured yet.
-    if (manager.profiles().isEmpty() && !settings.value(QStringLiteral("wizardShown"), false).toBool()) {
-        settings.setValue(QStringLiteral("wizardShown"), true);
-        QTimer::singleShot(0, &window, [&window] { window.runSetupWizard(); });
-    }
-
-    // Commands given to the first instance run once the profiles are loaded and the event loop is up.
+    controller.start();
     if (!commands.isEmpty())
-        QTimer::singleShot(0, &window, [&window, commands] {
+        QTimer::singleShot(0, &window, [commands, dispatch] {
             for (const Ipc::Command& c : commands)
-                window.handleCommand(c);
+                dispatch(c);
         });
 
     return app.exec();

@@ -1,7 +1,7 @@
 #include "pages.hpp"
 
 #include "i18n.hpp"
-#include "syncmanager.hpp"
+#include "controller.hpp"
 #include "widgets.hpp"
 
 #include <QAbstractItemView>
@@ -58,7 +58,7 @@ QString dirText(PlanItem::Dir d)
 
 } // namespace
 
-PreviewPage::PreviewPage(SyncManager* mgr, QWidget* parent)
+PreviewPage::PreviewPage(SyncController* mgr, QWidget* parent)
     : QWidget(parent)
     , m_mgr(mgr)
 {
@@ -131,8 +131,8 @@ PreviewPage::PreviewPage(SyncManager* mgr, QWidget* parent)
             fill();
         }
     });
-    connect(m_mgr, &SyncManager::profilesChanged, this, &PreviewPage::populateProfiles);
-    connect(m_mgr, &SyncManager::planReady, this, [this](const QUuid& id, const QList<PlanItem>& items, const PlanStats& st) {
+    connect(m_mgr, &SyncController::profilesChanged, this, &PreviewPage::populateProfiles);
+    connect(m_mgr, &SyncController::planReady, this, [this](const QUuid& id, const QList<PlanItem>& items, const PlanStats& st) {
         m_planFor = id;
         m_items = items;
         m_stats = st;
@@ -142,7 +142,7 @@ PreviewPage::PreviewPage(SyncManager* mgr, QWidget* parent)
             m_profile->setCurrentIndex(idx);
         fill();
     });
-    connect(m_mgr, &SyncManager::jobFinished, this, [this](const SyncResult& res) {
+    connect(m_mgr, &SyncController::jobFinished, this, [this](const SyncResult& res) {
         if (res.dryRun) {
             setBusy(false);
             if (res.remoteUnavailable || !res.ok) {
@@ -157,6 +157,17 @@ PreviewPage::PreviewPage(SyncManager* mgr, QWidget* parent)
             m_run->setEnabled(false);
             fill();
         }
+    });
+    // The service may report "idle" only after the plan has arrived.
+    connect(m_mgr, &SyncController::stateChanged, this, &PreviewPage::updateRunButton);
+    // A plan from before the service went away must not be executed, and its scan will never finish.
+    connect(m_mgr, &SyncController::connectionChanged, this, [this](bool connected) {
+        if (connected)
+            return;
+        m_hasPlan = false;
+        m_items.clear();
+        setBusy(false);
+        fill();
     });
     connect(&I18n::instance(), &I18n::languageChanged, this, &PreviewPage::retranslateUi);
 
@@ -233,6 +244,7 @@ void PreviewPage::runNow()
 {
     if (!m_hasPlan)
         return;
+    const QUuid planFor = m_planFor;
     const bool guard = m_stats.guardTripped;
     if (m_stats.deleted > 0) {
         const QString question = guard
@@ -241,7 +253,8 @@ void PreviewPage::runNow()
             : T("This synchronization will delete %1 item(s). Continue?").arg(m_stats.deleted);
         const auto answer = QMessageBox::warning(this, T("Confirm deletions"), question,
                                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-        if (answer != QMessageBox::Yes)
+        // The plan can be gone by now (service restarted while the question was open).
+        if (answer != QMessageBox::Yes || !m_hasPlan || m_planFor != planFor)
             return;
     }
     if (guard)
@@ -296,6 +309,12 @@ void PreviewPage::fill()
     if (!m_stats.spaceProblem.isEmpty())
         text += QStringLiteral("\n") + m_stats.spaceProblem;
     m_summary->setText(text);
+    updateRunButton();
+}
+
+void PreviewPage::updateRunButton()
+{
     const int actionable = m_stats.newFiles + m_stats.updated + m_stats.deleted + m_stats.dirs + m_stats.conflicts;
-    m_run->setEnabled(actionable > 0 && !m_mgr->isBusy() && m_stats.spaceProblem.isEmpty());
+    m_run->setEnabled(m_hasPlan && actionable > 0 && m_mgr->isConnected() && !m_mgr->isBusy()
+                      && m_stats.spaceProblem.isEmpty());
 }

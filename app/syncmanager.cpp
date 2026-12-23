@@ -58,7 +58,7 @@ QStringList collectDirs(const QString& root, const QStringList& patterns)
 } // namespace
 
 SyncManager::SyncManager(QObject* parent)
-    : QObject(parent)
+    : SyncController(parent)
 {
     m_thread = new QThread(this);
     m_worker = new SyncWorker; // no parent: lives in the worker thread
@@ -93,13 +93,6 @@ SyncManager::~SyncManager()
     m_thread->wait(8000);
 }
 
-QString SyncManager::configDir() const
-{
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-    QDir().mkpath(dir);
-    return dir;
-}
-
 void SyncManager::load()
 {
     m_profiles.clear();
@@ -127,14 +120,6 @@ void SyncManager::save()
         f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
         f.commit();
     }
-}
-
-const SyncProfile* SyncManager::find(const QUuid& id) const
-{
-    for (const SyncProfile& p : m_profiles)
-        if (p.id == id)
-            return &p;
-    return nullptr;
 }
 
 SyncProfile* SyncManager::findMutable(const QUuid& id)
@@ -285,38 +270,6 @@ bool SyncManager::enqueue(const QUuid& id, bool dry, bool interactive, bool forc
     emit statusChanged(id);
     QTimer::singleShot(0, this, &SyncManager::startNext);
     return true;
-}
-
-QUuid SyncManager::profileForPath(const QString& path) const
-{
-    const auto normal = [](const QString& p) {
-        const QString canonical = QFileInfo(p).canonicalFilePath(); // resolves symlinks; empty if missing
-        return canonical.isEmpty() ? QDir::cleanPath(p) : canonical;
-    };
-    const QString wanted = normal(path);
-    QUuid best;
-    qsizetype bestLength = -1;
-    for (const SyncProfile& p : m_profiles) {
-        if (p.localPath.isEmpty())
-            continue;
-        const QString local = normal(p.localPath);
-        const QString prefix = local.endsWith(QLatin1Char('/')) ? local : local + QLatin1Char('/');
-        if ((wanted == local || wanted.startsWith(prefix)) && local.size() > bestLength) {
-            best = p.id;
-            bestLength = local.size();
-        }
-    }
-    return best;
-}
-
-QUuid SyncManager::profileByName(const QString& nameOrId) const
-{
-    for (const SyncProfile& p : m_profiles) {
-        if (p.id.toString(QUuid::WithoutBraces) == nameOrId || p.id.toString() == nameOrId
-            || p.name.compare(nameOrId, Qt::CaseInsensitive) == 0)
-            return p.id;
-    }
-    return {};
 }
 
 void SyncManager::syncNow(const QUuid& id)

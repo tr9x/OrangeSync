@@ -5,7 +5,7 @@
 #include "ipc.hpp"
 #include "notifier.hpp"
 #include "pages.hpp"
-#include "syncmanager.hpp"
+#include "controller.hpp"
 #include "wizard.hpp"
 #include "widgets.hpp"
 
@@ -44,7 +44,7 @@ enum Page { PageDashboard = 0, PageProfiles, PagePreview, PageLog, PageHistory, 
 
 } // namespace
 
-MainWindow::MainWindow(SyncManager* mgr, QWidget* parent)
+MainWindow::MainWindow(SyncController* mgr, QWidget* parent)
     : QMainWindow(parent)
     , m_mgr(mgr)
 {
@@ -60,20 +60,24 @@ MainWindow::MainWindow(SyncManager* mgr, QWidget* parent)
             navigate(PageLog);
     });
 
-    connect(m_mgr, &SyncManager::stateChanged, this, &MainWindow::updateStatusBar);
-    connect(m_mgr, &SyncManager::statusChanged, this, [this](const QUuid&) { updateStatusBar(); });
-    connect(m_mgr, &SyncManager::profilesChanged, this, &MainWindow::updateStatusBar);
-    connect(m_mgr, &SyncManager::automationChanged, this, [this](bool paused) {
+    connect(m_mgr, &SyncController::stateChanged, this, &MainWindow::updateStatusBar);
+    connect(m_mgr, &SyncController::statusChanged, this, [this](const QUuid&) { updateStatusBar(); });
+    connect(m_mgr, &SyncController::profilesChanged, this, &MainWindow::updateStatusBar);
+    connect(m_mgr, &SyncController::automationChanged, this, [this](bool paused) {
         QSignalBlocker b(m_actPause);
         m_actPause->setChecked(paused);
         updateTray();
         updateStatusBar();
     });
-    connect(m_mgr, &SyncManager::notifyRequested, this, &MainWindow::notify);
-    connect(m_mgr, &SyncManager::conflictAsked, this, &MainWindow::onConflict);
-    connect(m_mgr, &SyncManager::progress, this,
+    connect(m_mgr, &SyncController::connectionChanged, this, [this] {
+        applyConnection();
+        updateStatusBar();
+    });
+    connect(m_mgr, &SyncController::notifyRequested, this, &MainWindow::notify);
+    connect(m_mgr, &SyncController::conflictAsked, this, &MainWindow::onConflict);
+    connect(m_mgr, &SyncController::progress, this,
             [this](const QUuid&, qint64 done, qint64 total, double bps, qint64, const QString&, int, int) {
-                if (m_mgr->state() == SyncManager::State::Syncing && total > 0) {
+                if (m_mgr->state() == SyncController::State::Syncing && total > 0) {
                     const int pct = static_cast<int>(done * 100 / total);
                     m_statusLabel->setText(T("Synchronizing... %1% (%2/s)").arg(pct).arg(humanSize(static_cast<qint64>(bps))));
                 }
@@ -87,6 +91,17 @@ MainWindow::MainWindow(SyncManager* mgr, QWidget* parent)
     navigate(s.value(QStringLiteral("page"), 0).toInt());
 
     retranslateUi();
+    applyConnection();
+}
+
+// Nothing can be changed or started while there is no service to carry it out.
+void MainWindow::applyConnection()
+{
+    const bool on = m_mgr->isConnected();
+    for (QWidget* w : std::initializer_list<QWidget*>{m_dashboard, m_profiles, m_preview})
+        w->setEnabled(on);
+    for (QAction* a : {m_actSyncAll, m_actNew, m_actPause, m_traySync, m_trayPause})
+        a->setEnabled(on);
 }
 
 void MainWindow::buildUi()
@@ -157,12 +172,12 @@ void MainWindow::buildUi()
         if (row >= 0)
             navigate(row);
     });
-    connect(m_actSyncAll, &QAction::triggered, m_mgr, &SyncManager::syncAll);
+    connect(m_actSyncAll, &QAction::triggered, m_mgr, &SyncController::syncAll);
     connect(m_actNew, &QAction::triggered, this, [this] {
         navigate(PageProfiles);
         m_profiles->newProfile();
     });
-    connect(m_actPause, &QAction::toggled, m_mgr, &SyncManager::setAutomationPaused);
+    connect(m_actPause, &QAction::toggled, m_mgr, &SyncController::setAutomationPaused);
     connect(m_lang, &QComboBox::currentIndexChanged, this, &MainWindow::onLanguageIndexChanged);
     connect(m_dashboard, &DashboardPage::newProfileRequested, this, [this] {
         if (m_mgr->profiles().isEmpty() && runSetupWizard())
@@ -190,12 +205,14 @@ void MainWindow::buildTray()
     m_trayPause->setChecked(m_mgr->automationPaused());
     m_trayMenu->addSeparator();
     m_trayQuit = m_trayMenu->addAction(QIcon::fromTheme(QStringLiteral("application-exit")), QString());
+    m_trayStop = m_trayMenu->addAction(QIcon::fromTheme(QStringLiteral("process-stop")), QString());
     m_tray->setContextMenu(m_trayMenu);
 
     connect(m_trayOpen, &QAction::triggered, this, &MainWindow::showAndRaise);
-    connect(m_traySync, &QAction::triggered, m_mgr, &SyncManager::syncAll);
-    connect(m_trayPause, &QAction::toggled, m_mgr, &SyncManager::setAutomationPaused);
+    connect(m_traySync, &QAction::triggered, m_mgr, &SyncController::syncAll);
+    connect(m_trayPause, &QAction::toggled, m_mgr, &SyncController::setAutomationPaused);
     connect(m_trayQuit, &QAction::triggered, this, &MainWindow::quitApplication);
+    connect(m_trayStop, &QAction::triggered, this, &MainWindow::quitAndStop);
     connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
             if (isVisible() && !isMinimized())
@@ -211,7 +228,7 @@ void MainWindow::buildTray()
 void MainWindow::buildShortcuts()
 {
     auto* f5 = new QShortcut(QKeySequence(Qt::Key_F5), this);
-    connect(f5, &QShortcut::activated, m_mgr, &SyncManager::syncAll);
+    connect(f5, &QShortcut::activated, m_mgr, &SyncController::syncAll);
     auto* ctrlN = new QShortcut(QKeySequence::New, this);
     connect(ctrlN, &QShortcut::activated, m_actNew, &QAction::trigger);
     auto* ctrlQ = new QShortcut(QKeySequence::Quit, this);
@@ -219,7 +236,7 @@ void MainWindow::buildShortcuts()
     auto* ctrlL = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_L), this);
     connect(ctrlL, &QShortcut::activated, this, [this] { navigate(PageLog); });
     auto* esc = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Period), this);
-    connect(esc, &QShortcut::activated, m_mgr, &SyncManager::cancelCurrent);
+    connect(esc, &QShortcut::activated, m_mgr, &SyncController::cancelCurrent);
     for (int i = 0; i < 6; ++i) {
         auto* sc = new QShortcut(QKeySequence(Qt::ALT | static_cast<Qt::Key>(Qt::Key_1 + i)), this);
         connect(sc, &QShortcut::activated, this, [this, i] { navigate(i); });
@@ -250,7 +267,8 @@ void MainWindow::retranslateUi()
     m_trayOpen->setText(T("Open window"));
     m_traySync->setText(T("Synchronize all now"));
     m_trayPause->setText(T("Pause automation"));
-    m_trayQuit->setText(T("Quit"));
+    m_trayQuit->setText(T("Quit (synchronization keeps running)"));
+    m_trayStop->setText(T("Quit and stop synchronization"));
     updateTray();
     updateStatusBar();
 }
@@ -270,23 +288,29 @@ void MainWindow::onLanguageIndexChanged(int index)
 {
     const auto lang = static_cast<I18n::Lang>(m_lang->itemData(index).toInt());
     I18n::instance().setLanguage(lang);
+    m_mgr->setLanguage(lang == I18n::Lang::PL ? QStringLiteral("pl") : QStringLiteral("en"));
 }
 
 void MainWindow::updateStatusBar()
 {
     QString text;
     const SyncProfile* cur = m_mgr->find(m_mgr->currentProfile());
+    if (!m_mgr->isConnected()) {
+        m_statusLabel->setText(T("Connecting to the background service..."));
+        updateTray();
+        return;
+    }
     switch (m_mgr->state()) {
-    case SyncManager::State::Scanning:
+    case SyncController::State::Scanning:
         text = T("Scanning: %1").arg(cur ? cur->name : QString());
         break;
-    case SyncManager::State::Syncing:
+    case SyncController::State::Syncing:
         text = T("Synchronizing: %1").arg(cur ? cur->name : QString());
         break;
-    case SyncManager::State::Paused:
+    case SyncController::State::Paused:
         text = T("Transfer paused: %1").arg(cur ? cur->name : QString());
         break;
-    case SyncManager::State::Idle: {
+    case SyncController::State::Idle: {
         int enabled = 0;
         int offline = 0;
         for (const SyncProfile& p : m_mgr->profiles()) {
@@ -314,10 +338,10 @@ void MainWindow::updateTray()
         return;
     QString tip = QStringLiteral("OrangeSync v%1").arg(QStringLiteral(PROJECT_VERSION));
     switch (m_mgr->state()) {
-    case SyncManager::State::Scanning: tip += QStringLiteral("\n") + T("Scanning..."); break;
-    case SyncManager::State::Syncing: tip += QStringLiteral("\n") + T("Synchronizing..."); break;
-    case SyncManager::State::Paused: tip += QStringLiteral("\n") + T("Transfer paused"); break;
-    case SyncManager::State::Idle:
+    case SyncController::State::Scanning: tip += QStringLiteral("\n") + T("Scanning..."); break;
+    case SyncController::State::Syncing: tip += QStringLiteral("\n") + T("Synchronizing..."); break;
+    case SyncController::State::Paused: tip += QStringLiteral("\n") + T("Transfer paused"); break;
+    case SyncController::State::Idle:
         tip += QStringLiteral("\n") + (m_mgr->automationPaused() ? T("Automation paused") : T("Idle"));
         break;
     }
@@ -394,6 +418,14 @@ void MainWindow::showAndRaise()
 
 void MainWindow::quitApplication()
 {
+    // Only the window goes away; the service carries on with schedules, watchers and running jobs.
+    m_quitting = true;
+    close();
+    qApp->quit();
+}
+
+void MainWindow::quitAndStop()
+{
     if (m_mgr->isBusy()) {
         const auto answer = QMessageBox::question(this, T("Quit OrangeSync"),
                                                   T("A synchronization is running. Abort it and quit?"));
@@ -401,9 +433,8 @@ void MainWindow::quitApplication()
             return;
         m_mgr->cancelCurrent();
     }
-    m_quitting = true;
-    close();
-    qApp->quit();
+    m_mgr->stopService();
+    quitApplication();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -417,12 +448,13 @@ void MainWindow::closeEvent(QCloseEvent* event)
         if (!m_trayHintShown) {
             m_trayHintShown = true;
             notify(T("OrangeSync is still running"),
-                   T("The application continues in the system tray so that scheduled synchronization keeps working."),
-                   false);
+                   T("The window moved to the system tray. Synchronization runs in the background service."), false);
         }
         return;
     }
     event->accept();
+    if (!m_quitting)
+        qApp->quit();
 }
 
 bool MainWindow::runSetupWizard()
@@ -449,6 +481,13 @@ void MainWindow::handleCommand(const Ipc::Command& command)
         if (!command.argument.isEmpty())
             qputenv("XDG_ACTIVATION_TOKEN", command.argument.toUtf8());
         showAndRaise();
+        return;
+    }
+    if (command.kind == Kind::ShowLog) {
+        if (!command.argument.isEmpty())
+            qputenv("XDG_ACTIVATION_TOKEN", command.argument.toUtf8());
+        showAndRaise();
+        navigate(PageLog);
         return;
     }
     const bool byPath = command.kind == Kind::SyncPath;
