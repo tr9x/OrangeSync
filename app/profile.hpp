@@ -27,6 +27,9 @@ struct SyncProfile
     QString remotePath;          // mount point, GVfs path or smb://host/share/dir
     QString host;                // SMB: optional, auto-detected from the mount / smb:// URL; SSH: server name
     bool enabled = true;
+    // Synchronize the folder itself, not only what is in it: the files go to <remotePath>/<local folder name>.
+    // Off for profiles saved by older versions, so their destination does not move by itself.
+    bool includeFolder = false;
 
     Backend backend = Backend::Mount;
     QString username;            // SMB user (password lives in the wallet) or SSH user
@@ -80,6 +83,11 @@ struct SyncProfile
     QJsonObject toJson() const;
     static SyncProfile fromJson(const QJsonObject& o);
 
+    // Name of the folder added at the destination (empty when includeFolder is off).
+    QString targetFolderName() const;
+    // The chosen destination as a file-system path, without targetFolderName().
+    QString remoteBaseDir() const;
+    // Where the files really go: remoteBaseDir() plus targetFolderName().
     // smb://host/share/dir  ->  /run/user/<uid>/gvfs/smb-share:server=host,share=share/dir
     QString resolvedRemotePath() const;
     QString effectiveHost() const;

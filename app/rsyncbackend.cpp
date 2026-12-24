@@ -130,7 +130,7 @@ bool SyncWorker::runRemoteShell(const SyncProfile& p, const QString& command, QS
 
 qint64 SyncWorker::remoteFreeBytes(const SyncProfile& p)
 {
-    const QString dir = QDir::cleanPath(p.remotePath.trimmed());
+    const QString dir = p.resolvedRemotePath();
     // The destination may not exist yet (rsync creates it) - fall back to its parent folder.
     const QString command = QStringLiteral("df -Pk -- %1 2>/dev/null || df -Pk -- %2")
                                 .arg(Rsync::shellQuote(dir), Rsync::shellQuote(dir + QStringLiteral("/..")));
@@ -153,7 +153,7 @@ void SyncWorker::purgeRemoteTrash(const SyncProfile& p)
 {
     if (p.trashRetentionDays <= 0)
         return;
-    const QString trash = QDir::cleanPath(p.remotePath.trimmed()) + QStringLiteral("/.orangesync-trash");
+    const QString trash = p.resolvedRemotePath() + QStringLiteral("/.orangesync-trash");
     const QString command =
         QStringLiteral("find %1 -mindepth 1 -maxdepth 1 -type d -mtime +%2 -exec rm -rf -- {} + 2>/dev/null; "
                        "rmdir %1 2>/dev/null; true")
@@ -194,7 +194,7 @@ void SyncWorker::executeRsync(const SyncProfile& p, bool dryRun, bool forceDelet
 
     const QString target = Rsync::sshTarget(p);
     const bool viaSsh = !target.isEmpty();
-    const QString remoteDir = QDir::cleanPath(p.remotePath.trimmed());
+    const QString remoteDir = p.resolvedRemotePath();
 
     if (p.mode == SyncMode::TwoWay) {
         fail(T("Two-way mode is not available with the rsync backend"), false);

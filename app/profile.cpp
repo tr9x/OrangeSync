@@ -4,13 +4,14 @@
 
 #include "i18n.hpp"
 #include "mountinfo.hpp"
+#include "smburl.hpp"
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QUrl>
 
-#include <unistd.h>
 
 QStringList SyncProfile::defaultIgnore()
 {
@@ -31,6 +32,7 @@ QJsonObject SyncProfile::toJson() const
     o.insert(QStringLiteral("remotePath"), remotePath);
     o.insert(QStringLiteral("host"), host);
     o.insert(QStringLiteral("enabled"), enabled);
+    o.insert(QStringLiteral("includeFolder"), includeFolder);
     o.insert(QStringLiteral("backend"), static_cast<int>(backend));
     o.insert(QStringLiteral("username"), username);
     o.insert(QStringLiteral("sshPort"), sshPort);
@@ -77,6 +79,7 @@ SyncProfile SyncProfile::fromJson(const QJsonObject& o)
     p.remotePath = o.value(QStringLiteral("remotePath")).toString();
     p.host = o.value(QStringLiteral("host")).toString();
     p.enabled = o.value(QStringLiteral("enabled")).toBool(true);
+    p.includeFolder = o.value(QStringLiteral("includeFolder")).toBool(false);
     p.backend = static_cast<Backend>(qBound(0, o.value(QStringLiteral("backend")).toInt(0), 1));
     p.username = o.value(QStringLiteral("username")).toString();
     p.sshPort = qBound(1, o.value(QStringLiteral("sshPort")).toInt(22), 65535);
@@ -133,7 +136,20 @@ bool SyncProfile::remoteIsSmbUrl() const
     return remotePath.trimmed().startsWith(QLatin1String("smb://"), Qt::CaseInsensitive);
 }
 
+QString SyncProfile::targetFolderName() const
+{
+    // Empty for "/" - there is no folder name to add then.
+    return includeFolder ? QFileInfo(QDir::cleanPath(localPath.trimmed())).fileName() : QString();
+}
+
 QString SyncProfile::resolvedRemotePath() const
+{
+    const QString base = remoteBaseDir();
+    const QString name = targetFolderName();
+    return base.isEmpty() || name.isEmpty() ? base : QDir::cleanPath(base + QLatin1Char('/') + name);
+}
+
+QString SyncProfile::remoteBaseDir() const
 {
     const QString r = remotePath.trimmed();
     if (r.isEmpty())
@@ -141,17 +157,8 @@ QString SyncProfile::resolvedRemotePath() const
     if (backend == Backend::RsyncSsh)
         return QDir::cleanPath(r); // a path on the SSH server (or a local folder when no host is set)
     if (remoteIsSmbUrl()) {
-        const QUrl u(r);
-        const QStringList seg = u.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
-        if (u.host().isEmpty() || seg.isEmpty())
-            return {};
-        const QString share = QUrl::fromPercentEncoding(seg.first().toUtf8());
-        QString p = QStringLiteral("/run/user/%1/gvfs/smb-share:server=%2,share=%3")
-                        .arg(static_cast<uint>(getuid()))
-                        .arg(u.host().toLower(), share.toLower());
-        for (qsizetype i = 1; i < seg.size(); ++i)
-            p += QLatin1Char('/') + QUrl::fromPercentEncoding(seg.at(i).toUtf8());
-        return p;
+        const auto url = SmbUrl::parse(r);
+        return url ? url->localPath() : QString();
     }
     return QDir::cleanPath(r);
 }
@@ -182,13 +189,17 @@ QStringList SyncProfile::effectiveIgnore() const
 
 QString SyncProfile::remoteDisplay() const
 {
+    QString path = remotePath.trimmed();
+    const QString name = targetFolderName();
+    if (!name.isEmpty() && !path.isEmpty())
+        path += (path.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + name;
     if (backend != Backend::RsyncSsh)
-        return remotePath;
+        return path;
     const QString h = host.trimmed();
     if (h.isEmpty())
-        return remotePath;
+        return path;
     const QString u = username.trimmed();
-    return (u.isEmpty() ? h : u + QLatin1Char('@') + h) + QLatin1Char(':') + remotePath;
+    return (u.isEmpty() ? h : u + QLatin1Char('@') + h) + QLatin1Char(':') + path;
 }
 
 QString SyncProfile::effectiveHost() const

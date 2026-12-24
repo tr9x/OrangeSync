@@ -6,6 +6,8 @@
 
 #include <QDialog>
 
+#include <functional>
+
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
@@ -31,12 +33,15 @@ public:
 
 private:
     void updateEnabledStates();
+    void updateTargetHint();
     bool isSsh() const;
     void testSsh(const SyncProfile& tmp);
     void browseLocal();
     void browseRemote();
     void testConnection();
-    void mountWithGio();
+    void connectShare();
+    // The typed password, or the one saved for this profile.
+    void withPassword(std::function<void(const QString&)> use);
     QString modeDescription(SyncMode m) const;
 
     SyncProfile m_base;
@@ -44,6 +49,8 @@ private:
     QLineEdit* m_name = nullptr;
     QCheckBox* m_enabled = nullptr;
     QLineEdit* m_local = nullptr;
+    QCheckBox* m_includeFolder = nullptr;
+    QLabel* m_targetHint = nullptr;
     QLineEdit* m_remote = nullptr;
     QFormLayout* m_gform = nullptr;
     QComboBox* m_backend = nullptr;
@@ -60,7 +67,6 @@ private:
     QLabel* m_remoteLabel = nullptr;
     QLabel* m_hostLabel = nullptr;
     QPushButton* m_testBtn = nullptr;
-    QPushButton* m_mountBtn = nullptr;
     QLabel* m_connLabel = nullptr;
 
     QComboBox* m_mode = nullptr;

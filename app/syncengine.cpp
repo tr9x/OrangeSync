@@ -5,6 +5,7 @@
 #include "i18n.hpp"
 #include "ignorematcher.hpp"
 #include "mountinfo.hpp"
+#include "smburl.hpp"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -16,7 +17,6 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
-#include <QStorageInfo>
 #include <QThread>
 
 #include <algorithm>
@@ -25,6 +25,9 @@
 #include <thread>
 #include <vector>
 #include <system_error>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
 
 namespace {
 
@@ -54,13 +57,26 @@ inline QString joinPath(const QString& root, const QString& rel)
     return rel.isEmpty() ? root : root + QLatin1Char('/') + rel;
 }
 
-SnapMap loadSnapshot(const QUuid& id)
+// Identifies the pair of folders a two-way snapshot describes (as written in the profile: stable across mounts).
+QString snapshotPair(const SyncProfile& p)
+{
+    return QDir::cleanPath(p.localPath.trimmed()) + QLatin1Char('\n') + p.remotePath.trimmed() + QLatin1Char('\n')
+           + p.targetFolderName();
+}
+
+// A snapshot of other folders must not be used: it would turn "never copied there" into "deleted there".
+SnapMap loadSnapshot(const SyncProfile& p)
 {
     SnapMap map;
-    QFile f(snapshotFilePath(id));
+    QFile f(snapshotFilePath(p.id));
     if (!f.open(QIODevice::ReadOnly))
         return map;
-    const QJsonObject entries = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("entries")).toObject();
+    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    const QString pair = root.value(QStringLiteral("pair")).toString();
+    // Snapshots written before 2.0.3 have no "pair"; none of them was made with a folder added at the destination.
+    if (pair.isEmpty() ? !p.targetFolderName().isEmpty() : pair != snapshotPair(p))
+        return map;
+    const QJsonObject entries = root.value(QStringLiteral("entries")).toObject();
     for (auto it = entries.begin(); it != entries.end(); ++it) {
         const QJsonArray a = it.value().toArray();
         if (a.size() < 5)
@@ -76,9 +92,9 @@ SnapMap loadSnapshot(const QUuid& id)
     return map;
 }
 
-bool saveSnapshot(const QUuid& id, const SnapMap& map)
+bool saveSnapshot(const SyncProfile& p, const SnapMap& map)
 {
-    const QString path = snapshotFilePath(id);
+    const QString path = snapshotFilePath(p.id);
     QDir().mkpath(QFileInfo(path).absolutePath());
     QJsonObject entries;
     for (auto it = map.cbegin(); it != map.cend(); ++it) {
@@ -89,12 +105,28 @@ bool saveSnapshot(const QUuid& id, const SnapMap& map)
     }
     QJsonObject root;
     root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("pair"), snapshotPair(p));
     root.insert(QStringLiteral("entries"), entries);
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly))
         return false;
     f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
     return f.commit();
+}
+
+// Keeps the source's modification time on the copy. Set by path: GVfs (SMB shares) cannot open an existing
+// file for writing, so going through an open QFile would silently leave the time of the copy.
+void setModificationTime(const QString& path, qint64 mtimeMs)
+{
+    struct timespec times[2] {};
+    times[0].tv_nsec = UTIME_OMIT; // access time: leave as it is
+    times[1].tv_sec = time_t(mtimeMs / 1000);
+    times[1].tv_nsec = long(mtimeMs % 1000) * 1000000L;
+    if (times[1].tv_nsec < 0) { // times before 1970
+        times[1].tv_sec -= 1;
+        times[1].tv_nsec += 1000000000L;
+    }
+    ::utimensat(AT_FDCWD, QFile::encodeName(path).constData(), times, 0);
 }
 
 } // namespace
@@ -162,6 +194,12 @@ bool SyncWorker::checkRemote(const QString& remote, QString& why)
         why = T("Remote path is empty or invalid");
         return false;
     }
+    // Right after connecting, GVfs can answer with a passing error for a folder that is there; ask again
+    // before giving up. (This runs on the worker thread.)
+    if (remote.contains(QLatin1String("/gvfs/"))) {
+        for (int i = 0; i < 200 && !SmbUrl::answers(remote) && !m_cancel.load(); ++i)
+            QThread::msleep(100);
+    }
     const QFileInfo fi(remote);
     if (!fi.exists() || !fi.isDir()) {
         why = T("Remote folder is not available: %1").arg(remote);
@@ -176,13 +214,13 @@ bool SyncWorker::checkRemote(const QString& remote, QString& why)
 
 // Scans both trees at the same time: on a network share the remote walk is dominated by latency, so
 // running it next to the local walk roughly halves the time spent before the first copy.
-bool SyncWorker::scanBoth(const IgnoreMatcher& ig, FsMap& L, FsMap& R, bool& incomplete)
+bool SyncWorker::scanBoth(const IgnoreMatcher& ig, FsMap& L, FsMap& R, bool& incomplete, bool remoteMissing)
 {
     bool incL = false;
     bool incR = false;
     bool okL = false;
     std::thread localScan([&] { okL = scan(m_lroot, ig, L, incL); });
-    const bool okR = scan(m_rroot, ig, R, incR);
+    const bool okR = remoteMissing || scan(m_rroot, ig, R, incR);
     localScan.join();
     incomplete = incomplete || incL || incR;
     return okL && okR;
@@ -600,13 +638,7 @@ bool SyncWorker::copyFile(const QString& src, const QString& dst, qint64 mtimeMs
         }
     }
 
-    {
-        QFile stamp(tmp);
-        if (stamp.open(QIODevice::ReadWrite | QIODevice::ExistingOnly)) {
-            stamp.setFileTime(QDateTime::fromMSecsSinceEpoch(mtimeMs), QFileDevice::FileModificationTime);
-            stamp.close();
-        }
-    }
+    setModificationTime(tmp, mtimeMs);
 
     if (m_useTrash && QFileInfo::exists(dst)) {
         QString trashErr;
@@ -633,6 +665,9 @@ bool SyncWorker::copyFile(const QString& src, const QString& dst, qint64 mtimeMs
         err = T("Verification failed: checksum mismatch");
         return false;
     }
+    // A network file system may finish closing the file after the time was set, which overwrites it.
+    if (std::llabs(QFileInfo(dst).lastModified().toMSecsSinceEpoch() - mtimeMs) > kToleranceMs)
+        setModificationTime(dst, mtimeMs);
     return true;
 }
 
@@ -774,12 +809,12 @@ QString SyncWorker::checkSpace(const QList<PlanItem>& plan) const
     const auto check = [](const QString& root, qint64 need) -> QString {
         if (need <= 0)
             return {};
-        const QStorageInfo si(root);
-        if (!si.isValid() || !si.isReady())
+        // statvfs() on the folder itself, not QStorageInfo: that one asks the mount point, and for GVfs
+        // the mount point is the common FUSE directory, which always reports 0 B. No size = unknown.
+        struct statvfs fs {};
+        if (::statvfs(QFile::encodeName(root).constData(), &fs) != 0 || fs.f_blocks == 0)
             return {};
-        const qint64 avail = si.bytesAvailable();
-        if (avail < 0)
-            return {};
+        const qint64 avail = qint64(fs.f_bavail) * qint64(fs.f_frsize);
         if (need + kSpaceReserve > avail)
             return T("Not enough free space in %1: %2 needed, %3 available").arg(root, humanSize(need), humanSize(avail));
         return {};
@@ -1150,8 +1185,9 @@ void SyncWorker::execute(const SyncProfile& p, bool dryRun, bool interactive, bo
         fail(T("Local folder does not exist: %1").arg(m_lroot), false);
         return;
     }
+    // The chosen folder has to exist; the folder added inside it (includeFolder) is created by the program.
     QString why;
-    if (!checkRemote(m_rroot, why)) {
+    if (!checkRemote(p.remoteBaseDir(), why)) {
         fail(why, true);
         return;
     }
@@ -1161,13 +1197,34 @@ void SyncWorker::execute(const SyncProfile& p, bool dryRun, bool interactive, bo
         return;
     }
 
+    bool targetMissing = false;
+    if (!p.targetFolderName().isEmpty()) {
+        if (m_rroot.contains(QLatin1String("/gvfs/"))) {
+            for (int i = 0; i < 200 && !SmbUrl::answers(m_rroot) && !m_cancel.load(); ++i)
+                QThread::msleep(100);
+        }
+        const QFileInfo target(m_rroot);
+        if (target.exists() && !target.isDir()) {
+            fail(T("Cannot create folder %1").arg(m_rroot), false);
+            return;
+        }
+        if (!target.exists()) {
+            if (dryRun) {
+                targetMissing = true;
+            } else if (!QDir().mkdir(m_rroot) && !QFileInfo(m_rroot).isDir()) {
+                fail(T("Cannot create folder %1").arg(m_rroot), false);
+                return;
+            }
+        }
+    }
+
     emit log(p.id, LogLevel::Info, dryRun ? T("Scanning for changes...") : T("Synchronization started..."));
 
     const IgnoreMatcher ig(p.effectiveIgnore());
     FsMap L;
     FsMap R;
     bool incomplete = false;
-    if (!scanBoth(ig, L, R, incomplete)) {
+    if (!scanBoth(ig, L, R, incomplete, targetMissing)) {
         cancelled();
         return;
     }
@@ -1188,7 +1245,7 @@ void SyncWorker::execute(const SyncProfile& p, bool dryRun, bool interactive, bo
 
     SnapMap snapshot;
     if (p.mode == SyncMode::TwoWay)
-        snapshot = loadSnapshot(p.id);
+        snapshot = loadSnapshot(p);
 
     PlanStats st;
     QList<PlanItem> plan = buildPlan(p, L, R, snapshot, deletionsAllowed, st);
@@ -1286,7 +1343,7 @@ void SyncWorker::execute(const SyncProfile& p, bool dryRun, bool interactive, bo
                     continue;
                 fresh.insert(it.key(), SnapEntry{l.size, l.mtime, r.size, r.mtime, l.isDir});
             }
-            saveSnapshot(p.id, fresh);
+            saveSnapshot(p, fresh);
         }
     }
 

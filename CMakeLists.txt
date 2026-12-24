@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Krzysztof Kowolik (Z3r[0x30])
 cmake_minimum_required(VERSION 3.25)
-project(orangesync VERSION 2.0.1 LANGUAGES CXX)
+project(orangesync VERSION 2.0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,6 +52,8 @@ qt_add_library(orangesync_core STATIC
     app/credentials.cpp
     app/giomount.hpp
     app/giomount.cpp
+    app/smburl.hpp
+    app/smburl.cpp
     app/controller.hpp
     app/controller.cpp
     app/syncmanager.hpp
@@ -81,6 +83,8 @@ qt_add_executable(orangesync
     app/main.cpp
     app/widgets.hpp
     app/widgets.cpp
+    app/smbbrowse.hpp
+    app/smbbrowse.cpp
     app/profiledialog.hpp
     app/profiledialog.cpp
     app/pages.hpp
@@ -130,7 +134,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/orangesyncd.service DESTINATION lib/sy
 option(ORANGESYNC_BUILD_TESTS "Build the tests" OFF)
 if(ORANGESYNC_BUILD_TESTS)
     enable_testing()
-    foreach(name engine rsync conditions plasma daemon)
+    foreach(name engine rsync conditions plasma daemon smb)
         qt_add_executable(${name}_test tests/${name}_test.cpp)
         target_link_libraries(${name}_test PRIVATE orangesync_core)
         target_compile_options(${name}_test PRIVATE -Wall -Wextra)
@@ -139,6 +143,7 @@ if(ORANGESYNC_BUILD_TESTS)
     add_test(NAME rsync COMMAND rsync_test)
     add_test(NAME conditions COMMAND conditions_test)
     add_test(NAME plasma COMMAND plasma_test)
+    add_test(NAME smb COMMAND smb_test) # address handling; see tests/smb_test.cpp for the server tests
     # Runs the real service on a private message bus.
     find_program(DBUS_RUN_SESSION dbus-run-session)
     if(DBUS_RUN_SESSION)

@@ -3,7 +3,10 @@
 #include "wizard.hpp"
 
 #include "i18n.hpp"
+#include "giomount.hpp"
 #include "netutil.hpp"
+#include "smbbrowse.hpp"
+#include "smburl.hpp"
 #include "rsyncparse.hpp"
 
 #include <QCheckBox>
@@ -15,6 +18,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
 #include <QRadioButton>
@@ -79,7 +83,7 @@ QWizardPage* SetupWizard::buildTypePage()
     auto* page = new QWizardPage;
     page->setTitle(T("How do you connect to your server?"));
     page->setSubTitle(T("You can change everything later in the profile settings."));
-    m_smb = new QRadioButton(T("Samba / SMB share (a mounted network folder)"));
+    m_smb = new QRadioButton(T("Samba / SMB share (a shared folder on another computer)"));
     m_ssh = new QRadioButton(T("rsync over SSH (fast, needs an SSH key login)"));
     m_smb->setChecked(true);
     auto* smbHint = wrapped(T("Works with any Samba or Windows share, e.g. the default setup of an Orange Pi 5B. Supports all modes including two-way."));
@@ -152,17 +156,28 @@ void SetupWizard::runTest()
 {
     const QString host = m_host->text().trimmed();
     if (host.isEmpty()) {
-        m_testResult->setText(T("Enter the SSH host first."));
+        m_testResult->setText(isSsh() ? T("Enter the SSH host first.") : T("Enter the server address first."));
         return;
     }
     if (!isSsh()) {
+        // A real login, not just an open port: list the shared folders of the server.
         m_testBtn->setEnabled(false);
-        m_testResult->setText(T("Testing %1:445 ...").arg(host));
-        NetUtil::probeTcp(this, host, 445, 3000, [this, host](bool ok) {
+        const QString address = QStringLiteral("smb://%1/").arg(host);
+        m_testResult->setText(T("Connecting to %1 ...").arg(address));
+        auto* lister = new GioMounter(this);
+        connect(lister, &GioMounter::finished, this, [this, lister](bool, const QString& detail) {
+            lister->deleteLater();
             m_testBtn->setEnabled(true);
-            m_testResult->setText(ok ? T("%1 is reachable (SMB port 445 open).").arg(host)
-                                     : T("%1 is NOT reachable on SMB port 445.").arg(host));
+            m_testResult->setText(T("Cannot connect to the share: %1").arg(detail));
         });
+        connect(lister, &GioMounter::sharesListed, this, [this, lister](const QStringList& shares) {
+            lister->deleteLater();
+            m_testBtn->setEnabled(true);
+            m_testResult->setText(shares.isEmpty()
+                                      ? T("The server offers no shared folders.")
+                                      : T("Connected. Shared folders: %1").arg(shares.join(QStringLiteral(", "))));
+        });
+        lister->listShares(address, m_user->text().trimmed(), m_password->text());
         return;
     }
     if (QStandardPaths::findExecutable(QStringLiteral("ssh")).isEmpty()) {
@@ -226,13 +241,33 @@ QWizardPage* SetupWizard::buildFoldersPage()
     auto* localRow = new QHBoxLayout;
     localRow->addWidget(m_local, 1);
     localRow->addWidget(browse);
+    m_remoteBrowse = new QPushButton(QIcon::fromTheme(QStringLiteral("folder-remote")), T("Browse..."));
+    m_remoteBrowse->setToolTip(T("Connects to the other computer and lets you choose the folder there"));
+    m_remoteStatus = wrapped({});
+    m_remoteStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    auto* remoteRow = new QHBoxLayout;
+    remoteRow->addWidget(m_remote, 1);
+    remoteRow->addWidget(m_remoteBrowse);
     auto* form = new QFormLayout;
     form->addRow(T("Profile name:"), m_name);
     form->addRow(T("Local folder:"), localRow);
-    form->addRow(T("Remote folder:"), m_remote);
+    form->addRow(T("Remote folder:"), remoteRow);
+    m_includeFolder = new QCheckBox(T("Copy the folder itself, not only its contents"));
+    m_includeFolder->setChecked(true);
+    m_includeFolder->setToolTip(T("Creates a folder with the same name at the destination and puts the files inside it"));
+    m_targetHint = wrapped({});
+    m_targetHint->setTextFormat(Qt::PlainText);
+    m_targetHint->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    form->addRow(QString(), m_includeFolder);
+    form->addRow(QString(), m_targetHint);
+    connect(m_local, &QLineEdit::textChanged, this, [this] { updateTargetHint(); });
+    connect(m_remote, &QLineEdit::textChanged, this, [this] { updateTargetHint(); });
+    connect(m_includeFolder, &QCheckBox::toggled, this, [this] { updateTargetHint(); });
     auto* l = new QVBoxLayout(page);
     l->addLayout(form);
     l->addWidget(m_remoteHint);
+    l->addWidget(m_remoteStatus);
+    connect(m_remoteBrowse, &QPushButton::clicked, this, &SetupWizard::browseRemote);
     l->addStretch(1);
     connect(browse, &QPushButton::clicked, this, &SetupWizard::browseLocal);
     return page;
@@ -248,6 +283,37 @@ void SetupWizard::browseLocal()
     }
 }
 
+void SetupWizard::browseRemote()
+{
+    const QString text = m_remote->text().trimmed();
+    if (!text.isEmpty() && !text.startsWith(QLatin1String("smb://"), Qt::CaseInsensitive)) {
+        const QString dir = QFileDialog::getExistingDirectory(this, T("Select the remote folder (mounted share)"), text);
+        if (!dir.isEmpty())
+            m_remote->setText(dir);
+        return;
+    }
+    const SmbBrowse::Request request{text, m_host->text(), m_user->text().trimmed(), m_password->text()};
+    SmbBrowse::pickFolder(
+        this, request, [this](const QString& status) { m_remoteStatus->setText(status); },
+        [this](const QString& address) { m_remote->setText(address); });
+}
+
+bool SetupWizard::validateCurrentPage()
+{
+    if (currentId() == PageFolders && !isSsh()) {
+        const QString text = m_remote->text().trimmed();
+        if (text.startsWith(QLatin1String("smb://"), Qt::CaseInsensitive)) {
+            const auto url = SmbUrl::parse(text);
+            if (!url || url->share.isEmpty()) {
+                QMessageBox::information(this, T("Remote folder"),
+                                         T("Choose the folder on the other computer with \"Browse...\" (an address needs a shared folder: smb://computer/share)."));
+                return false;
+            }
+        }
+    }
+    return QWizard::validateCurrentPage();
+}
+
 void SetupWizard::prepareFoldersPage()
 {
     const QString key = QStringLiteral("%1|%2|%3").arg(isSsh()).arg(m_host->text().trimmed(), m_user->text().trimmed());
@@ -261,9 +327,24 @@ void SetupWizard::prepareFoldersPage()
             m_remote->setText(QStringLiteral("smb://%1/").arg(host));
         }
     }
+    m_remoteBrowse->setVisible(!isSsh());
+    m_remoteStatus->clear();
     m_remote->setPlaceholderText(isSsh() ? QStringLiteral("/srv/backup/documents") : QStringLiteral("smb://orangepi5b/share/backup"));
     m_remoteHint->setText(isSsh() ? T("Absolute folder path on the server. It is created automatically if it does not exist.")
-                                  : T("smb://host/share/folder - or a path of an already mounted share (/mnt/...)."));
+                                  : T("Press \"Browse...\" to choose the folder on the other computer. The program connects by itself."));
+}
+
+void SetupWizard::updateTargetHint()
+{
+    const bool known = !m_local->text().trimmed().isEmpty() && !m_remote->text().trimmed().isEmpty();
+    SyncProfile p;
+    p.backend = isSsh() ? Backend::RsyncSsh : Backend::Mount;
+    p.host = m_host->text().trimmed();
+    p.username = m_user->text().trimmed();
+    p.includeFolder = m_includeFolder->isChecked();
+    p.localPath = QDir::cleanPath(m_local->text().trimmed());
+    p.remotePath = m_remote->text().trimmed();
+    m_targetHint->setText(known ? T("Files will go to: %1").arg(p.remoteDisplay()) : QString());
 }
 
 QWizardPage* SetupWizard::buildOptionsPage()
@@ -326,6 +407,7 @@ SyncProfile SetupWizard::profile() const
     p.username = m_user->text().trimmed();
     p.sshPort = m_port->value();
     p.sshKeyPath = isSsh() ? m_key->text().trimmed() : QString();
+    p.includeFolder = m_includeFolder->isChecked();
     p.localPath = QDir::cleanPath(m_local->text().trimmed());
     p.remotePath = m_remote->text().trimmed();
     p.mode = static_cast<SyncMode>(m_mode->currentData().toInt());

@@ -51,7 +51,7 @@ QString sshCommandLine(const SyncProfile& p)
 
 QString destination(const SyncProfile& p)
 {
-    QString dir = QDir::cleanPath(p.remotePath.trimmed());
+    QString dir = p.resolvedRemotePath();
     if (!dir.endsWith(QLatin1Char('/')))
         dir += QLatin1Char('/');
     const QString target = sshTarget(p);

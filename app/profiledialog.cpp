@@ -7,6 +7,8 @@
 #include "i18n.hpp"
 #include "mountinfo.hpp"
 #include "netutil.hpp"
+#include "smbbrowse.hpp"
+#include "smburl.hpp"
 #include "rsyncparse.hpp"
 
 #include <QCheckBox>
@@ -22,6 +24,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QStandardPaths>
@@ -71,7 +74,7 @@ ProfileDialog::ProfileDialog(const SyncProfile& profile, bool isNew, QWidget* pa
     m_backend->setToolTip(T("SMB uses a mounted share; rsync over SSH talks to the server directly and is much faster for many small files"));
 
     m_remote = new QLineEdit(profile.remotePath);
-    m_remote->setToolTip(T("Remote folder: an smb:// URL, a mounted CIFS path (/mnt/...) or a GVfs path"));
+    m_remote->setToolTip(T("Folder on the other computer - use \"Browse...\". The program connects by itself; nothing has to be mounted by hand."));
     auto* browseRemote = new QPushButton(QIcon::fromTheme(QStringLiteral("document-open-folder")), T("Browse..."));
     m_remoteRow = new QWidget;
     auto* remoteRow = new QHBoxLayout(m_remoteRow);
@@ -79,10 +82,17 @@ ProfileDialog::ProfileDialog(const SyncProfile& profile, bool isNew, QWidget* pa
     remoteRow->addWidget(m_remote, 1);
     remoteRow->addWidget(browseRemote);
 
+    m_includeFolder = new QCheckBox(T("Copy the folder itself, not only its contents"));
+    // A new profile starts with it on; a saved one keeps what it had.
+    m_includeFolder->setChecked(profile.includeFolder || (isNew && profile.remotePath.isEmpty()));
+    m_includeFolder->setToolTip(T("Creates a folder with the same name at the destination and puts the files inside it"));
+    m_targetHint = new QLabel;
+    m_targetHint->setWordWrap(true);
+    m_targetHint->setTextFormat(Qt::PlainText);
+    m_targetHint->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
     m_host = new QLineEdit(profile.host);
     m_testBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("network-connect")), T("Test connection"));
-    m_mountBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("drive-harddisk")), T("Mount with gio"));
-    m_mountBtn->setToolTip(T("Runs \"gio mount\" for the smb:// address (GVfs)"));
     m_sshPort = new QSpinBox;
     m_sshPort->setRange(1, 65535);
     m_sshPort->setValue(profile.sshPort);
@@ -96,7 +106,6 @@ ProfileDialog::ProfileDialog(const SyncProfile& profile, bool isNew, QWidget* pa
     connRow->addWidget(m_host, 1);
     connRow->addWidget(m_sshPort);
     connRow->addWidget(m_testBtn);
-    connRow->addWidget(m_mountBtn);
 
     m_sshKey = new QLineEdit(profile.sshKeyPath);
     m_sshKey->setPlaceholderText(T("Default key / ssh-agent"));
@@ -124,6 +133,8 @@ ProfileDialog::ProfileDialog(const SyncProfile& profile, bool isNew, QWidget* pa
     gform->addRow(T("Local folder:"), localRow);
     gform->addRow(T("Connection type:"), m_backend);
     gform->addRow(m_remoteLabel, m_remoteRow);
+    gform->addRow(QString(), m_includeFolder);
+    gform->addRow(QString(), m_targetHint);
     gform->addRow(m_hostLabel, m_hostRow);
     gform->addRow(T("SSH key:"), m_sshKeyRow);
     gform->addRow(T("User:"), m_user);
@@ -330,13 +341,19 @@ ProfileDialog::ProfileDialog(const SyncProfile& profile, bool isNew, QWidget* pa
             m_sshKey->setText(f);
     });
     connect(m_password, &QLineEdit::textChanged, this, [this] { updateEnabledStates(); });
-    connect(m_mountBtn, &QPushButton::clicked, this, &ProfileDialog::mountWithGio);
     connect(reset, &QPushButton::clicked, this, [this] { m_ignore->setPlainText(SyncProfile::defaultIgnore().join(QLatin1Char('\n'))); });
     connect(m_mode, &QComboBox::currentIndexChanged, this, [this] { updateEnabledStates(); });
     connect(m_schedule, &QComboBox::currentIndexChanged, this, [this] { updateEnabledStates(); });
     connect(m_watch, &QCheckBox::toggled, this, [this] { updateEnabledStates(); });
     connect(m_useTrash, &QCheckBox::toggled, this, [this] { updateEnabledStates(); });
     connect(m_remote, &QLineEdit::textChanged, this, [this] { updateEnabledStates(); });
+    connect(m_remote, &QLineEdit::textChanged, this, [this] { updateTargetHint(); });
+    connect(m_local, &QLineEdit::textChanged, this, [this] { updateTargetHint(); });
+    connect(m_includeFolder, &QCheckBox::toggled, this, [this] { updateTargetHint(); });
+    connect(m_backend, &QComboBox::currentIndexChanged, this, [this] { updateTargetHint(); });
+    connect(m_host, &QLineEdit::textChanged, this, [this] { updateTargetHint(); });
+    connect(m_user, &QLineEdit::textChanged, this, [this] { updateTargetHint(); });
+    updateTargetHint();
     updateEnabledStates();
 }
 
@@ -356,6 +373,13 @@ QString ProfileDialog::modeDescription(SyncMode m) const
 bool ProfileDialog::isSsh() const
 {
     return static_cast<Backend>(m_backend->currentData().toInt()) == Backend::RsyncSsh;
+}
+
+void ProfileDialog::updateTargetHint()
+{
+    const SyncProfile p = profile();
+    const bool known = !p.remotePath.isEmpty() && !m_local->text().trimmed().isEmpty();
+    m_targetHint->setText(known ? T("Files will go to: %1").arg(p.remoteDisplay()) : QString());
 }
 
 void ProfileDialog::updateEnabledStates()
@@ -388,12 +412,11 @@ void ProfileDialog::updateEnabledStates()
     m_minBattery->setEnabled(!m_onBattery->isChecked()); // "never on battery" already covers every level
     m_parallel->setEnabled(!ssh); // rsync manages its own single stream
 
-    const bool smbUrl = m_remote->text().trimmed().startsWith(QLatin1String("smb://"), Qt::CaseInsensitive);
-    m_mountBtn->setVisible(!ssh);
-    m_mountBtn->setEnabled(smbUrl);
     m_sshPort->setVisible(ssh);
-    if (auto* b = m_remoteRow->findChild<QPushButton*>())
-        b->setVisible(!ssh); // a local file dialog cannot browse the server
+    if (auto* b = m_remoteRow->findChild<QPushButton*>()) {
+        b->setVisible(!ssh); // a file dialog cannot browse an SSH server
+        b->setToolTip(T("Connects to the other computer and lets you choose the folder there"));
+    }
     m_keyBrowse->setVisible(ssh);
 
     m_remoteLabel->setText(ssh ? T("Remote folder (on the server):") : T("Remote folder:"));
@@ -403,8 +426,8 @@ void ProfileDialog::updateEnabledStates()
     m_host->setPlaceholderText(ssh ? QStringLiteral("orangepi5b.local") : T("Detected automatically"));
     m_host->setToolTip(ssh ? T("Name or address of the SSH server")
                            : T("Host used for the Online/Offline check (TCP port 445). Leave empty to detect it."));
-    m_remote->setToolTip(ssh ? T("Absolute folder path on the SSH server") : T("Remote folder: an smb:// URL, a mounted CIFS path (/mnt/...) or a GVfs path"));
-    m_user->setPlaceholderText(ssh ? QStringLiteral("orangepi") : T("Optional - asked for when mounting"));
+    m_remote->setToolTip(ssh ? T("Absolute folder path on the SSH server") : T("Folder on the other computer - use \"Browse...\". The program connects by itself; nothing has to be mounted by hand."));
+    m_user->setPlaceholderText(ssh ? QStringLiteral("orangepi") : T("Empty = guest access"));
 
     m_gform->setRowVisible(m_sshKeyRow, ssh);
     m_gform->setRowVisible(m_password, !ssh);
@@ -422,14 +445,61 @@ void ProfileDialog::browseLocal()
         m_local->setText(dir);
 }
 
+void ProfileDialog::withPassword(std::function<void(const QString&)> use)
+{
+    if (!m_password->text().isEmpty() || m_forgetPassword->isChecked()) {
+        use(m_password->text());
+        return;
+    }
+    Credentials::instance().readPassword(m_base.id, [guard = QPointer<ProfileDialog>(this), use](bool ok, const QString& saved) {
+        if (guard)
+            use(ok ? saved : QString());
+    });
+}
+
 void ProfileDialog::browseRemote()
 {
-    QString start = m_remote->text().trimmed();
-    if (start.isEmpty() || start.startsWith(QLatin1String("smb://"), Qt::CaseInsensitive))
-        start = QStringLiteral("/mnt");
-    const QString dir = QFileDialog::getExistingDirectory(this, T("Select the remote folder (mounted share)"), start);
-    if (!dir.isEmpty())
-        m_remote->setText(dir);
+    const QString text = m_remote->text().trimmed();
+    // A folder that is already part of this computer's file system (/mnt/...) uses the normal dialog.
+    if (!text.isEmpty() && !text.startsWith(QLatin1String("smb://"), Qt::CaseInsensitive)) {
+        const QString dir = QFileDialog::getExistingDirectory(this, T("Select the remote folder (mounted share)"), text);
+        if (!dir.isEmpty())
+            m_remote->setText(dir);
+        return;
+    }
+    withPassword([this, text](const QString& password) {
+        const SmbBrowse::Request request{text, m_host->text(), m_user->text().trimmed(), password};
+        SmbBrowse::pickFolder(
+            this, request, [this](const QString& status) { m_connLabel->setText(status); },
+            [this](const QString& address) { m_remote->setText(address); });
+    });
+}
+
+// A real connection: logs in to the share and checks that the chosen folder is there.
+void ProfileDialog::connectShare()
+{
+    const QString address = m_remote->text().trimmed();
+    const auto url = SmbUrl::parse(address);
+    if (!url || url->share.isEmpty()) {
+        m_connLabel->setText(T("Choose the folder on the other computer with \"Browse...\" first."));
+        return;
+    }
+    m_testBtn->setEnabled(false);
+    m_connLabel->setText(T("Connecting to %1 ...").arg(url->shareUrl()));
+    withPassword([this, address, url = *url](const QString& password) {
+        auto* mounter = new GioMounter(this);
+        connect(mounter, &GioMounter::finished, this, [this, mounter, url](bool ok, const QString& detail) {
+            mounter->deleteLater();
+            m_testBtn->setEnabled(true);
+            if (!ok)
+                m_connLabel->setText(T("Cannot connect to the share: %1").arg(detail));
+            else if (!QFileInfo(url.localPath()).isDir())
+                m_connLabel->setText(T("The folder \"%1\" does not exist on the share \"%2\".").arg(url.subdir, url.share));
+            else
+                m_connLabel->setText(T("Connected - the folder is ready for synchronization."));
+        });
+        mounter->mount(address, m_user->text().trimmed(), password);
+    });
 }
 
 void ProfileDialog::testConnection()
@@ -437,6 +507,10 @@ void ProfileDialog::testConnection()
     SyncProfile tmp = profile();
     if (tmp.backend == Backend::RsyncSsh) {
         testSsh(tmp);
+        return;
+    }
+    if (tmp.remoteIsSmbUrl()) {
+        connectShare();
         return;
     }
     const QString host = tmp.effectiveHost();
@@ -509,27 +583,6 @@ void ProfileDialog::testSsh(const SyncProfile& tmp)
     timer->start(20000);
 }
 
-void ProfileDialog::mountWithGio()
-{
-    const QString url = m_remote->text().trimmed();
-    const QString user = m_user->text().trimmed();
-    m_mountBtn->setEnabled(false);
-    m_connLabel->setText(T("Mounting %1 ...").arg(url));
-    auto* mounter = new GioMounter(this);
-    connect(mounter, &GioMounter::finished, this, [this, mounter](bool ok, const QString& detail) {
-        mounter->deleteLater();
-        updateEnabledStates();
-        m_connLabel->setText(ok ? T("Share mounted successfully.") : T("Mount failed: %1").arg(detail));
-    });
-    const auto run = [mounter, url, user](const QString& password) { mounter->mount(url, user, password); };
-    if (!m_password->text().isEmpty() || user.isEmpty()) {
-        run(m_password->text());
-    } else {
-        // No new password typed: fall back to the one already saved for this profile.
-        Credentials::instance().readPassword(m_base.id, [run](bool ok, const QString& saved) { run(ok ? saved : QString()); });
-    }
-}
-
 QString ProfileDialog::password() const
 {
     return m_password->text();
@@ -545,6 +598,7 @@ SyncProfile ProfileDialog::profile() const
     SyncProfile p = m_base;
     p.name = m_name->text().trimmed();
     p.enabled = m_enabled->isChecked();
+    p.includeFolder = m_includeFolder->isChecked();
     p.localPath = QDir::cleanPath(m_local->text().trimmed());
     p.remotePath = m_remote->text().trimmed();
     p.backend = static_cast<Backend>(m_backend->currentData().toInt());
@@ -599,7 +653,7 @@ void ProfileDialog::accept()
         else if (p.mode == SyncMode::TwoWay)
             problem = T("Two-way mode is not available with rsync over SSH");
     } else if (p.resolvedRemotePath().isEmpty()) {
-        problem = T("The remote folder is empty or the smb:// address is invalid.");
+        problem = T("Choose the folder on the other computer with \"Browse...\" (an address needs a shared folder: smb://computer/share).");
     } else if (p.localPath == p.resolvedRemotePath()
                || p.resolvedRemotePath().startsWith(p.localPath + QLatin1Char('/'))
                || p.localPath.startsWith(p.resolvedRemotePath() + QLatin1Char('/'))) {

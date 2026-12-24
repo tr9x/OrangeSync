@@ -25,8 +25,10 @@ public:
 
     SyncProfile profile() const;
     QString password() const;
+    bool validateCurrentPage() override;
 
 private:
+    void browseRemote();
     enum PageId { PageType, PageServer, PageFolders, PageOptions, PageSummary };
 
     bool isSsh() const;
@@ -39,6 +41,7 @@ private:
     QWizardPage* buildTypePage();
     QWizardPage* buildServerPage();
     QWizardPage* buildFoldersPage();
+    void updateTargetHint();
     QWizardPage* buildOptionsPage();
     QWizardPage* buildSummaryPage();
 
@@ -58,7 +61,11 @@ private:
     QLabel* m_testResult = nullptr;
 
     QLineEdit* m_local = nullptr;
+    QCheckBox* m_includeFolder = nullptr;
+    QLabel* m_targetHint = nullptr;
     QLineEdit* m_remote = nullptr;
+    QPushButton* m_remoteBrowse = nullptr;
+    QLabel* m_remoteStatus = nullptr;
     QLabel* m_remoteHint = nullptr;
     QLineEdit* m_name = nullptr;
 

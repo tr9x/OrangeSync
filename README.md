@@ -8,7 +8,7 @@
 
 Twój komputer ↔ Orange Pi 5B albo dowolny serwer Samba/SMB lub SSH
 
-![Wersja](https://img.shields.io/badge/wersja-2.0.1-orange)
+![Wersja](https://img.shields.io/badge/wersja-2.0.3-orange)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?logo=qt&logoColor=white)
 ![Arch Linux](https://img.shields.io/badge/Arch_Linux-1793D1?logo=archlinux&logoColor=white)
@@ -33,7 +33,7 @@ Twój komputer ↔ Orange Pi 5B albo dowolny serwer Samba/SMB lub SSH
 | **Dwukierunkowa** | Zmiany wędrują w obie strony (tylko udziały SMB). |
 
 - Wiele niezależnych profili.
-- Dwa sposoby połączenia: **udział SMB** (zamontowany lub `smb://`) albo **rsync przez SSH** (tryby Aktualizacja i Lustrzana, logowanie kluczem).
+- Dwa sposoby połączenia: **udział SMB** (`smb://`, bez ręcznego montowania, albo zamontowany folder) albo **rsync przez SSH** (tryby Aktualizacja i Lustrzana, logowanie kluczem).
 - Konflikty: nowszy plik, większy plik, pytaj albo zachowaj obie wersje.
 - Harmonogram (co określony czas lub codziennie) i obserwowanie folderu na żywo.
 - Równoległe kopiowanie, wykrywanie przeniesionych plików, limit prędkości (także w wybranych godzinach).
@@ -67,8 +67,10 @@ Twój komputer ↔ Orange Pi 5B albo dowolny serwer Samba/SMB lub SSH
 - Qt 6.4 lub nowszy, CMake 3.25 lub nowszy, Ninja, kompilator C++20
 
 ```bash
-sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-svg qtkeychain-qt6 rsync openssh
+sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-svg qtkeychain-qt6 glib2 gvfs gvfs-smb rsync openssh
 ```
+
+Po pierwszej instalacji pakietu `gvfs` wyloguj się i zaloguj ponownie.
 
 ### Pakiet Arch Linux (zalecane)
 W katalogu z pobranym repozytorium:
@@ -115,7 +117,18 @@ Dopisz na końcu `/etc/samba/smb.conf`, a potem wykonaj `sudo systemctl restart 
    valid users = uzytkownik
 ```
 
-Na komputerze możesz wpisać w profilu adres `smb://orangepi.local/dane` (wymaga `glib2` i `gvfs-smb`) albo zamontować udział na stałe (`cifs-utils`). Dla drugiej metody utwórz plik z hasłem:
+Na komputerze **niczego nie trzeba montować**:
+
+1. W kreatorze lub w profilu wpisz nazwę albo adres serwera (np. `smb://orangepi.local`), użytkownika i hasło.
+2. Kliknij **Przeglądaj...**, wybierz udział, a w nim katalog. Możesz też od razu utworzyć nowy.
+   Przy włączonej opcji **Kopiuj sam folder, a nie tylko jego zawartość** w wybranym katalogu powstanie folder o nazwie folderu lokalnego, np. `.../kopie/Zdjecia`.
+3. Zapisz profil. Przed każdym podglądem i synchronizacją program sam połączy się z udziałem, także po restarcie komputera. Hasło jest przechowywane w KWallet.
+
+Profil zapisuje pełny adres, np. `smb://orangepi.local/dane/zdjecia`.
+
+#### Opcjonalnie: stałe montowanie przez `/etc/fstab`
+
+Jeśli wolisz mieć udział zamontowany na stałe (pakiet `cifs-utils`), utwórz plik z hasłem i wskaż w profilu folder `/mnt/...`:
 
 ```bash
 sudo install -d -m 700 /etc/samba/credentials
@@ -228,6 +241,8 @@ Test usługi uruchamia prawdziwy `orangesyncd` na prywatnej szynie D-Bus (potrze
 | Objaw | Co sprawdzić |
 |---|---|
 | „Łączenie z usługą w tle...” nie znika | `systemctl --user status orangesyncd` i log usługi |
+| Nie można połączyć się z udziałem | Czy zainstalowane są `gvfs` i `gvfs-smb` (po instalacji wyloguj się i zaloguj); czy login i hasło są poprawne |
+| Profil ma adres `smb://serwer/` bez katalogu | Otwórz profil i wybierz katalog przyciskiem **Przeglądaj...** |
 | Profil jest offline | Czy serwer odpowiada na porcie 445 (SMB) lub porcie SSH |
 | SSH działa w terminalu, a w programie nie | Wskaż plik klucza w profilu; usługa może nie widzieć agenta SSH |
 | Przebieg zablokowany przez ochronę usuwania | Przejrzyj **Podgląd zmian** i potwierdź ręcznie, jeśli usunięcia są zamierzone |

@@ -116,7 +116,8 @@ signals:
 
 private:
     bool checkRemote(const QString& remote, QString& why);
-    bool scanBoth(const IgnoreMatcher& ig, FsMap& L, FsMap& R, bool& incomplete);
+    // `remoteMissing`: a preview of a destination folder that the first run is going to create.
+    bool scanBoth(const IgnoreMatcher& ig, FsMap& L, FsMap& R, bool& incomplete, bool remoteMissing = false);
     bool scan(const QString& root, const IgnoreMatcher& ig, FsMap& out, bool& incomplete);
     QList<PlanItem> buildPlan(const SyncProfile& p, const FsMap& L, const FsMap& R, const SnapMap& S,
                               bool deletionsAllowed, PlanStats& st);

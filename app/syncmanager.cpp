@@ -5,6 +5,7 @@
 #include "conditions.hpp"
 #include "credentials.hpp"
 #include "giomount.hpp"
+#include "smburl.hpp"
 #include "history.hpp"
 #include "i18n.hpp"
 #include "ignorematcher.hpp"
@@ -391,6 +392,14 @@ void SyncManager::startNext()
     emit stateChanged();
 
     const Job job = m_current;
+    if (p->backend == Backend::Mount && p->remoteIsSmbUrl()) {
+        const auto url = SmbUrl::parse(p->remotePath);
+        if (url && url->share.isEmpty()) {
+            settleUnavailable(job, T("The address %1 does not name a folder on the server - open the profile and "
+                                     "choose it with \"Browse...\".").arg(p->remotePath));
+            return;
+        }
+    }
     const QString host = p->effectiveHost();
     if (host.isEmpty()) {
         launch(job);
@@ -420,6 +429,15 @@ void SyncManager::launch(const Job& job)
         emit stateChanged();
         startNext();
         return;
+    }
+    // Connect first: looking for a folder on a share that is not mounted yet would make the file system
+    // remember "does not exist" for a moment, and the run right after connecting would fail.
+    if (p->backend == Backend::Mount && p->remoteIsSmbUrl() && !job.retriedMount) {
+        const auto url = SmbUrl::parse(p->remotePath);
+        if (url && url->mountDir().isEmpty()) {
+            handleUnavailable(job, T("Remote folder is not available: %1").arg(p->remotePath));
+            return;
+        }
     }
     m_worker->setPaused(false);
     SyncWorker* w = m_worker;
@@ -483,14 +501,15 @@ void SyncManager::onWorkerFinished(const SyncResult& res)
 void SyncManager::handleUnavailable(const Job& job, const QString& message)
 {
     const SyncProfile* p = find(job.id);
-    if (p && !job.retriedMount && !job.dry && p->backend == Backend::Mount && p->remoteIsSmbUrl()) {
+    if (p && !job.retriedMount && p->backend == Backend::Mount && p->remoteIsSmbUrl()) {
         logEvent(LogLevel::Info, job.id, T("Trying to mount %1 with gio...").arg(p->remotePath));
         const QString url = p->remotePath.trimmed();
-        const QString user = p->username.trimmed();
-        const auto startMount = [this, job, message, url, user](const QString& password) {
+        const QString user = p->username.trimmed().isEmpty() && SmbUrl::parse(url) ? SmbUrl::parse(url)->user
+                                                                                    : p->username.trimmed();
+        const auto startMount = [this, job, url, user](const QString& password) {
             auto* mounter = new GioMounter(this);
             connect(mounter, &GioMounter::finished, this,
-                    [this, job, message, mounter](bool ok, const QString& detail) {
+                    [this, job, mounter](bool ok, const QString& detail) {
                         mounter->deleteLater();
                         if (ok) {
                             Job retry = job;
@@ -500,9 +519,7 @@ void SyncManager::handleUnavailable(const Job& job, const QString& message)
                             emit stateChanged();
                             startNext();
                         } else {
-                            if (!detail.isEmpty())
-                                logEvent(LogLevel::Warning, job.id, T("Mount failed: %1").arg(detail));
-                            settleUnavailable(job, message);
+                            settleUnavailable(job, T("Cannot connect to the share: %1").arg(detail));
                         }
                     });
             mounter->mount(url, user, password);
@@ -515,6 +532,14 @@ void SyncManager::handleUnavailable(const Job& job, const QString& message)
             });
         }
         return;
+    }
+    // Connected, yet the folder is still missing: it is not on the share.
+    if (p && p->backend == Backend::Mount && p->remoteIsSmbUrl()) {
+        const auto url = SmbUrl::parse(p->remotePath);
+        if (url && !url->mountDir().isEmpty() && !QFileInfo(url->localPath()).isDir()) {
+            settleUnavailable(job, T("The folder \"%1\" does not exist on the share \"%2\".").arg(url->subdir, url->share));
+            return;
+        }
     }
     settleUnavailable(job, message);
 }

@@ -207,4 +207,23 @@ int main(int c,char**v){ QCoreApplication a(c,v); QCoreApplication::setApplicati
    QElapsedTimer tm; tm.start(); w.execute(sp,false,false,false); lift.join();
    CHECK(sres.ok); CHECK(QFileInfo(SR+"/slow.bin").size()==3*1024*1024); CHECK(tm.elapsed()<6000); // 3 MB at 0.2 MB/s would need ~15 s
  }
+ // ---- the folder itself is copied, not only its contents (2.0.3)
+ { QTemporaryDir t8; const QString FL=t8.path()+"/Zdjecia", FR=t8.path()+"/share"; QDir().mkpath(FL); QDir().mkpath(FR);
+   wr(FL+"/a.jpg","a"); wr(FL+"/sub/b.jpg","b"); wr(FR+"/foreign.txt","keep me");
+   SyncProfile fp; fp.name="inc"; fp.localPath=FL; fp.remotePath=FR; fp.includeFolder=true; fp.minAgeSeconds=0; fp.smbNameCheck=false; fp.mode=SyncMode::Mirror;
+   CHECK(fp.resolvedRemotePath()==FR+"/Zdjecia"); CHECK(fp.remoteDisplay()==FR+"/Zdjecia");
+   CHECK(SyncProfile::fromJson(fp.toJson()).includeFolder); CHECK(!SyncProfile::fromJson(QJsonObject{}).includeFolder);
+   auto fr=run(fp,true); CHECK(fr.ok); CHECK(gStats.newFiles==2); CHECK(!QDir(FR+"/Zdjecia").exists()); // a preview creates nothing
+   fr=run(fp); CHECK(fr.ok); CHECK(rd(FR+"/Zdjecia/a.jpg")=="a"); CHECK(rd(FR+"/Zdjecia/sub/b.jpg")=="b");
+   CHECK(!QFile::exists(FR+"/a.jpg")); CHECK(rd(FR+"/foreign.txt")=="keep me"); // mirror stays inside its folder
+   // a missing destination is still reported, not created
+   SyncProfile gone=fp; gone.remotePath=t8.path()+"/nope"; fr=run(gone); CHECK(!fr.ok); CHECK(fr.remoteUnavailable); CHECK(!QDir(gone.remotePath).exists());
+   // two-way: switching the option on must not treat the old state as "deleted on the server"
+   QDir(FR).removeRecursively(); QDir().mkpath(FR); fp.mode=SyncMode::TwoWay; fp.includeFolder=false;
+   fr=run(fp); CHECK(fr.ok); CHECK(QFile::exists(FR+"/a.jpg"));
+   wr(FR+"/Zdjecia/other.jpg","o"); fp.includeFolder=true; fr=run(fp); CHECK(fr.ok); CHECK(fr.deleted==0);
+   CHECK(rd(FL+"/a.jpg")=="a"); CHECK(rd(FL+"/sub/b.jpg")=="b"); CHECK(rd(FR+"/Zdjecia/a.jpg")=="a"); CHECK(rd(FL+"/other.jpg")=="o");
+   // and afterwards deletions travel as usual
+   QFile::remove(FL+"/a.jpg"); fr=run(fp); CHECK(fr.ok); CHECK(fr.deleted==1); CHECK(!QFile::exists(FR+"/Zdjecia/a.jpg"));
+ }
  std::cout<<(fails?"FAILED":"ALL ENGINE TESTS PASSED")<<" ("<<fails<<" failures)"<<std::endl; return fails?1:0; }

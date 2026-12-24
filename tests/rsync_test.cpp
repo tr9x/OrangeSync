@@ -180,6 +180,20 @@ static void suite(const SyncProfile& base, const QString& label, bool viaSsh)
     CHECK(r.copied == 2);
     CHECK(!QDir(R + "/.orangesync-partial").exists());
 
+    // the folder itself (2.0.3): the files land in <destination>/<local folder name>, created on the first run
+    {
+        SyncProfile f = s;
+        f.includeFolder = true;
+        wr(R + "/foreign.txt", "keep");
+        auto fd = run(f, true);
+        CHECK(fd.ok && !QDir(R + "/L").exists());
+        auto fr = run(f);
+        CHECK(fr.ok && rd(R + "/L/a.txt") == "hello" && rd(R + "/L/sub/b.txt") == "world");
+        CHECK(rd(R + "/foreign.txt") == "keep"); // mirror stays inside its folder
+        QDir(R + "/L").removeRecursively();
+        QFile::remove(R + "/foreign.txt");
+    }
+
     // idempotent
     r = run(s);
     CHECK(r.ok && r.copied == 0 && r.updated == 0);

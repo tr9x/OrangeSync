@@ -1,5 +1,17 @@
 # Historia zmian
 
+## 2.0.3
+- Nowa opcja profilu „Kopiuj sam folder, a nie tylko jego zawartość”: w miejscu docelowym powstaje folder o tej samej nazwie. Włączona dla nowych profili; w istniejących trzeba ją zaznaczyć.
+- Synchronizacja dwukierunkowa nie korzysta już z zapamiętanego stanu po zmianie folderów w profilu, co mogło prowadzić do usunięcia plików.
+
+## 2.0.2
+- Synchronizacja przez Sambę bez ręcznego montowania: program sam łączy się z udziałem przed podglądem i synchronizacją.
+- „Przeglądaj...” w profilu i kreatorze pokazuje udziały serwera i pozwala wybrać katalog; „Testuj połączenie” sprawdza logowanie.
+- Poprawione: fałszywy komunikat o braku wolnego miejsca (0 B) na udziale.
+- Poprawione: data modyfikacji plików nie zapisywała się na udziale, przez co były kopiowane ponownie.
+- Poprawione: błąd „folder zdalny niedostępny” tuż po połączeniu z udziałem.
+- `gvfs` i `gvfs-smb` są teraz wymaganymi zależnościami.
+
 ## 2.0.1
 - Zmiana licencji z MIT na GNU GPL w wersji 3 lub nowszej.
 
